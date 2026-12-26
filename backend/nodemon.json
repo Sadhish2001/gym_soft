@@ -1,0 +1,24 @@
+{
+  "watch": [
+    "server.js",
+    "config",
+    "controllers",
+    "middleware",
+    "routes",
+    "services",
+    "utils"
+  ],
+  "ignore": [
+    "wa_auth",
+    "wa_auth/**",
+    "receipts",
+    "receipts/**",
+    "*.sqlite",
+    "*.sqlite-wal",
+    "*.sqlite-shm",
+    "*.bak",
+    "*.pdf",
+    "node_modules/**"
+  ],
+  "ext": "js,mjs,cjs"
+}

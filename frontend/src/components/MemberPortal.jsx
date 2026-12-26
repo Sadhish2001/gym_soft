@@ -1,7 +1,26 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
-import { Dumbbell, LogOut, Calendar, Clock, Award, Shield, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import {
+  Dumbbell,
+  LogOut,
+  Calendar,
+  Clock,
+  Award,
+  AlertCircle,
+  CheckCircle,
+  Loader2,
+  CreditCard,
+  IndianRupee
+} from 'lucide-react';
+import {
+  formatCurrency,
+  formatDate,
+  formatTime,
+  formatDuration,
+  formatMethodLabel,
+  getInitials
+} from '../utils/formatters';
 
 export default function MemberPortal() {
   const { user, token, loading: authLoading, logout, API_URL } = useContext(AuthContext);
@@ -17,12 +36,10 @@ export default function MemberPortal() {
     }
   }, [token, authLoading, navigate]);
 
-
-
-  const fetchMemberStats = async () => {
+  const fetchMemberStats = useCallback(async () => {
     try {
       const res = await fetch(`${API_URL}/members/stats`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
         const data = await res.json();
@@ -33,13 +50,13 @@ export default function MemberPortal() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [API_URL, token]);
 
   useEffect(() => {
     if (token) {
       fetchMemberStats();
     }
-  }, [token]);
+  }, [token, fetchMemberStats]);
 
   const triggerNotification = (type, message) => {
     setNotification({ type, message });
@@ -47,214 +64,192 @@ export default function MemberPortal() {
   };
 
   const handleSelfCheckIn = async () => {
-    if (!stats || !stats.member) return;
+    if (!stats?.member) return;
     try {
       const res = await fetch(`${API_URL}/members/${stats.member.id}/checkin`, {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
-      
       if (res.ok) {
-        triggerNotification('success', 'Self Check-in registered successfully! Welcome to the gym!');
+        triggerNotification('success', 'Check-in recorded! Have a great workout.');
         fetchMemberStats();
       } else {
         triggerNotification('danger', data.message || 'Check-in failed');
       }
-    } catch (err) {
+    } catch {
       triggerNotification('danger', 'Server connection error');
     }
   };
 
   const handleSelfCheckOut = async () => {
-    if (!stats || !stats.member) return;
+    if (!stats?.member) return;
     try {
       const res = await fetch(`${API_URL}/members/${stats.member.id}/checkout`, {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
-      
       if (res.ok) {
-        triggerNotification('success', 'Self Check-out registered successfully! Have a great day!');
+        triggerNotification('success', 'Check-out recorded! See you next session.');
         fetchMemberStats();
       } else {
         triggerNotification('danger', data.message || 'Check-out failed');
       }
-    } catch (err) {
+    } catch {
       triggerNotification('danger', 'Server connection error');
     }
   };
 
-  // Auth Loading state
-  if (authLoading) {
-    return (
-      <div className="auth-wrapper" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
-        <Loader2 size={48} style={{ animation: 'spin 1s linear infinite', color: '#00f2fe' }} />
-      </div>
-    );
-  }
-
-  if (loading) {
+  if (authLoading || loading) {
     return (
       <div className="auth-wrapper">
         <div style={{ textAlign: 'center' }}>
-          <Dumbbell size={48} className="animate-spin" color="var(--primary)" />
-          <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading your member profile...</p>
+          <Loader2 size={40} style={{ animation: 'spin 1s linear infinite', color: 'var(--primary)' }} />
+          <p style={{ marginTop: '12px', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+            Loading your member portal...
+          </p>
         </div>
       </div>
     );
   }
 
   const member = stats?.member;
+  const payments = stats?.payments || [];
 
   return (
     <div className="app-container">
-      <div className="main-content" style={{ maxWidth: '1000px' }}>
-        
-        {/* Header */}
-        <header className="dashboard-header" style={{ marginBottom: '30px' }}>
-          <div className="dashboard-title">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <Dumbbell size={36} color="#00f2fe" />
-              <h1 style={{ background: 'linear-gradient(135deg, #00f2fe 0%, #a855f7 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-                MEMBER PORTAL
-              </h1>
+      <div className="main-content">
+        <header className="dashboard-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div className="brand-icon">
+              <Dumbbell size={20} />
             </div>
-            <p>Welcome back, {member?.full_name || user?.username}!</p>
+            <div className="dashboard-title">
+              <h1>Member Portal</h1>
+              <p>Welcome back, {member?.full_name || user?.username}</p>
+            </div>
           </div>
 
-          <button onClick={logout} className="btn btn-secondary btn-icon" title="Logout">
-            <LogOut size={18} />
+          <button onClick={logout} className="btn btn-secondary btn-sm" title="Sign Out">
+            <LogOut size={16} /> Sign Out
           </button>
         </header>
 
         {notification.message && (
-          <div className={`alert alert-${notification.type}`} style={{ marginBottom: '24px' }}>
+          <div className={`alert alert-${notification.type}`}>
             {notification.type === 'success' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
             <span>{notification.message}</span>
           </div>
         )}
 
-        {/* Member Layout Split */}
-        <div className="dashboard-section" style={{ gridTemplateColumns: '1.2fr 1.8fr', gap: '24px' }}>
-          
-          {/* Card left */}
-          <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'center' }}>
-              <div className="avatar" style={{ width: '80px', height: '80px', fontSize: '2rem' }}>
-                {member?.full_name ? member.full_name[0].toUpperCase() : 'M'}
-              </div>
-            </div>
-            
+        <div className="dashboard-section" style={{ gridTemplateColumns: '320px 1fr' }}>
+          {/* Left Profile Card */}
+          <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: '18px', alignSelf: 'start' }}>
             <div style={{ textAlign: 'center' }}>
-              <h2 style={{ fontSize: '1.5rem', fontWeight: 700 }}>{member?.full_name}</h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>{member?.email || 'No email registered'}</p>
-              {member?.login_id && (
-                <div style={{ fontSize: '0.85rem', color: 'var(--primary)', marginTop: '4px', fontWeight: 600 }}>
-                  Login ID: {member.login_id}
-                </div>
-              )}
-              <div style={{ marginTop: '12px' }}>
-                <span className={`badge badge-${member?.status}`}>
-                  {member?.status}
-                </span>
+              <div className="avatar" style={{ width: '72px', height: '72px', fontSize: '1.6rem', margin: '0 auto 12px' }}>
+                {getInitials(member?.full_name)}
+              </div>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 700 }}>{member?.full_name}</h2>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>{member?.email || member?.phone}</p>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginTop: '10px', flexWrap: 'wrap' }}>
+                {member?.login_id && <span className="login-id-pill">{member.login_id}</span>}
+                <span className={`badge badge-${member?.status}`}>{member?.status}</span>
               </div>
             </div>
 
-            <hr style={{ border: 'none', borderBottom: '1px solid var(--glass-border)' }} />
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className="info-box" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Award size={18} color="var(--primary)" />
+                <Award size={17} color="var(--primary)" />
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>MEMBERSHIP PLAN</div>
+                  <div className="member-sub">MEMBERSHIP PLAN</div>
                   <div style={{ fontWeight: 600, textTransform: 'capitalize' }}>{member?.membership_type} Plan</div>
                 </div>
               </div>
-
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Calendar size={18} color="var(--accent)" />
+                <Calendar size={17} color="var(--accent)" />
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>JOIN DATE</div>
-                  <div style={{ fontWeight: 600 }}>
-                    {member?.join_date ? new Date(member.join_date).toLocaleDateString() : '-'}
-                  </div>
+                  <div className="member-sub">JOIN DATE</div>
+                  <div style={{ fontWeight: 600 }}>{formatDate(member?.join_date)}</div>
                 </div>
               </div>
-
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Clock size={18} color="var(--warning)" />
+                <Clock size={17} color="var(--warning)" />
                 <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>EXPIRATION DATE</div>
-                  <div style={{ fontWeight: 600 }}>
-                    {member?.expiry_date ? new Date(member.expiry_date).toLocaleDateString() : '-'}
-                  </div>
+                  <div className="member-sub">EXPIRY DATE</div>
+                  <div style={{ fontWeight: 600 }}>{formatDate(member?.expiry_date)}</div>
                 </div>
               </div>
             </div>
 
-            <hr style={{ border: 'none', borderBottom: '1px solid var(--glass-border)' }} />
-
-            {/* Checkin button */}
             {member?.status === 'active' && stats?.daysLeft > 0 ? (
               stats?.isCheckedIn ? (
                 <button onClick={handleSelfCheckOut} className="btn btn-danger" style={{ width: '100%' }}>
-                  <Dumbbell size={18} />
-                  <span>Tap to Check Out</span>
+                  <LogOut size={17} /> Tap to Check Out
                 </button>
               ) : (
                 <button onClick={handleSelfCheckIn} className="btn btn-primary" style={{ width: '100%' }}>
-                  <Dumbbell size={18} />
-                  <span>Tap to Check In</span>
+                  <Dumbbell size={17} /> Tap to Check In
                 </button>
               )
             ) : (
-              <div className="alert alert-danger" style={{ margin: 0, padding: '10px', fontSize: '0.8rem' }}>
-                Membership expired. Please contact the owner or manager.
+              <div className="alert alert-danger" style={{ margin: 0, fontSize: '0.82rem' }}>
+                <AlertCircle size={16} />
+                <span>Membership expired. Please contact the front desk to renew.</span>
               </div>
             )}
           </div>
 
-          {/* Stats right */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            
-            {/* Summary Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-              <div className="glass-panel" style={{ padding: '20px', position: 'relative' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                  Days Left
+          {/* Right Summary, Attendance & Payments */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div className="stats-grid" style={{ marginBottom: 0 }}>
+              <div className="stat-card">
+                <div className="stat-info">
+                  <h3>Days Remaining</h3>
+                  <div className="stat-value" style={{ color: stats?.daysLeft > 7 ? 'var(--primary)' : 'var(--danger)' }}>
+                    {stats?.daysLeft || 0}
+                  </div>
                 </div>
-                <div style={{ fontSize: '2.5rem', fontWeight: 800, color: stats?.daysLeft > 7 ? 'var(--primary)' : 'var(--danger)' }}>
-                  {stats?.daysLeft}
-                </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Until renewal needed
-                </div>
+                <div className="stat-icon"><Calendar size={20} /></div>
               </div>
 
-              <div className="glass-panel" style={{ padding: '20px' }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
-                  Total Workouts
+              <div className="stat-card accent">
+                <div className="stat-info">
+                  <h3>Total Workouts</h3>
+                  <div className="stat-value">{stats?.checkinCount || 0}</div>
                 </div>
-                <div style={{ fontSize: '2.5rem', fontWeight: 800, color: 'var(--accent)' }}>
-                  {stats?.checkinCount}
+                <div className="stat-icon"><Dumbbell size={20} /></div>
+              </div>
+
+              <div className="stat-card active">
+                <div className="stat-info">
+                  <h3>Total Paid</h3>
+                  <div className="stat-value">{formatCurrency(stats?.totalPaid || 0)}</div>
                 </div>
-                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Gym check-ins recorded
+                <div className="stat-icon"><IndianRupee size={20} /></div>
+              </div>
+
+              <div className="stat-card danger">
+                <div className="stat-info">
+                  <h3>Balance Due</h3>
+                  <div className="stat-value" style={{ color: Number(stats?.totalPending) > 0 ? 'var(--danger)' : 'var(--text-primary)' }}>
+                    {formatCurrency(stats?.totalPending || 0)}
+                  </div>
                 </div>
+                <div className="stat-icon"><CreditCard size={20} /></div>
               </div>
             </div>
 
-            {/* Checkin history */}
-            <div className="glass-panel" style={{ padding: '24px', flex: 1 }}>
-              <h3 style={{ fontSize: '1.2rem', fontWeight: 700, marginBottom: '16px' }}>Check-in Attendance Log</h3>
-              
-              <div className="table-wrapper" style={{ maxHeight: '350px' }}>
-                {stats?.recentCheckins && stats.recentCheckins.length === 0 ? (
+            {/* Attendance History */}
+            <div className="panel-card">
+              <div className="section-header">
+                <h3>Attendance Log</h3>
+              </div>
+              <div className="table-wrapper" style={{ maxHeight: '280px' }}>
+                {!stats?.recentCheckins || stats.recentCheckins.length === 0 ? (
                   <div className="empty-state">
-                    <Clock size={36} className="empty-state-icon" />
-                    <p>No check-in history found. Complete your first workout today!</p>
+                    <Clock size={32} className="empty-state-icon" />
+                    <p>No check-in history yet. Start your first workout today!</p>
                   </div>
                 ) : (
                   <table>
@@ -263,21 +258,22 @@ export default function MemberPortal() {
                         <th>Date</th>
                         <th>Check In</th>
                         <th>Check Out</th>
+                        <th>Duration</th>
                         <th>Status</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {stats?.recentCheckins.map((checkin, idx) => {
-                        const checkinDate = new Date(checkin.check_in_time);
-                        const checkoutDate = checkin.check_out_time ? new Date(checkin.check_out_time) : null;
+                      {stats.recentCheckins.map((c) => {
+                        const isDone = Boolean(c.check_out_time);
                         return (
-                          <tr key={checkin.id || idx}>
-                            <td>{checkinDate.toLocaleDateString()}</td>
-                            <td>{checkinDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</td>
-                            <td>{checkoutDate ? checkoutDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '-'}</td>
+                          <tr key={c.id}>
+                            <td>{formatDate(c.check_in_time)}</td>
+                            <td className="tabular-nums">{formatTime(c.check_in_time)}</td>
+                            <td className="tabular-nums">{isDone ? formatTime(c.check_out_time) : '-'}</td>
+                            <td className="tabular-nums">{formatDuration(c.duration_minutes)}</td>
                             <td>
-                              <span className={`badge ${checkoutDate ? 'badge-inactive' : 'badge-active'}`}>
-                                {checkoutDate ? 'Completed' : 'Checked In'}
+                              <span className={`badge ${isDone ? 'badge-completed' : 'badge-inside'}`}>
+                                {isDone ? 'Completed' : 'Checked In'}
                               </span>
                             </td>
                           </tr>
@@ -289,10 +285,51 @@ export default function MemberPortal() {
               </div>
             </div>
 
+            {/* Payment History */}
+            <div className="panel-card">
+              <div className="section-header">
+                <h3>Payment Receipts</h3>
+              </div>
+              <div className="table-wrapper" style={{ maxHeight: '240px' }}>
+                {payments.length === 0 ? (
+                  <div className="empty-state" style={{ padding: '24px' }}>
+                    <CreditCard size={32} className="empty-state-icon" />
+                    <p>No payment receipts recorded yet.</p>
+                  </div>
+                ) : (
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Receipt</th>
+                        <th>Date</th>
+                        <th>Plan</th>
+                        <th>Paid</th>
+                        <th>Balance</th>
+                        <th>Method</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {payments.map((p) => (
+                        <tr key={p.id}>
+                          <td style={{ fontWeight: 600, color: 'var(--primary)', fontSize: '0.82rem' }}>{p.receipt_no}</td>
+                          <td>{formatDate(p.payment_date)}</td>
+                          <td>{p.plan_name}</td>
+                          <td className="tabular-nums" style={{ color: 'var(--success)', fontWeight: 600 }}>{formatCurrency(p.amount_paid)}</td>
+                          <td className="tabular-nums" style={{ color: Number(p.balance_due) > 0 ? 'var(--danger)' : 'var(--text-muted)' }}>
+                            {formatCurrency(p.balance_due)}
+                          </td>
+                          <td>{formatMethodLabel(p.payment_method)}</td>
+                          <td><span className={`badge badge-${p.payment_status}`}>{p.payment_status}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
           </div>
-
         </div>
-
       </div>
     </div>
   );

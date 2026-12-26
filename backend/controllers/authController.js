@@ -22,6 +22,13 @@ exports.login = async (req, res) => {
 
     const user = users[0];
 
+    // Staff-only access: only Admin (owner) and Manager can log in
+    if (user.role !== 'owner' && user.role !== 'manager') {
+      return res.status(403).json({
+        message: 'Access restricted: Only Admin (Owner) and Manager accounts can sign in.'
+      });
+    }
+
     // Validate password
     let isMatch = password === user.password;
     if (!isMatch) {

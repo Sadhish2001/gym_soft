@@ -1,5 +1,5 @@
 import React, { useState, useContext, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { Dumbbell, User, Lock, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
@@ -9,17 +9,14 @@ export default function Login() {
   const [localError, setLocalError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [fieldsUnlocked, setFieldsUnlocked] = useState(false);
 
   const { login, token, user, error, setError } = useContext(AuthContext);
   const navigate = useNavigate();
 
   useEffect(() => {
     if (token && user) {
-      if (user.role === 'member') {
-        navigate('/portal');
-      } else {
-        navigate('/');
-      }
+      navigate('/');
     }
     setError(null);
   }, [token, user, navigate, setError]);
@@ -34,23 +31,19 @@ export default function Login() {
     }
 
     setIsSubmitting(true);
-    const success = await login(username, password);
+    await login(username, password);
     setIsSubmitting(false);
-
-    if (success) {
-      // Redirect happens in useEffect upon user and token load
-    }
   };
 
   return (
     <div className="auth-wrapper">
-      <div className="auth-card glass-panel">
+      <div className="auth-card">
         <div className="auth-header">
-          <div className="auth-logo">
-            <Dumbbell size={32} color="#00f2fe" style={{ animation: 'pulseGlow 2s infinite' }} />
-            <span>FLEXTRACK</span>
+          <div className="auth-logo-mark">
+            <Dumbbell size={26} />
           </div>
-          <p className="auth-subtitle">Gym Member Tracking Dashboard</p>
+          <div className="auth-logo">FLEXTRACK</div>
+          <p className="auth-subtitle">Admin &amp; Manager Console • Biometric Attendance</p>
         </div>
 
         {(localError || error) && (
@@ -60,18 +53,22 @@ export default function Login() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="auth-form">
+        <form onSubmit={handleSubmit} className="auth-form" autoComplete="off">
           <div className="form-group">
-            <label htmlFor="username">Login ID / Username / Email</label>
-            <div style={{ position: 'relative' }}>
-              <User size={18} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+            <label htmlFor="username">Username</label>
+            <div className="input-with-icon">
+              <User size={17} className="input-icon" />
               <input
                 id="username"
+                name="ft_login_user"
                 type="text"
+                autoComplete="off"
+                readOnly={!fieldsUnlocked}
+                onFocus={() => setFieldsUnlocked(true)}
+                onMouseDown={() => setFieldsUnlocked(true)}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. MEM1001 or owner"
-                style={{ paddingLeft: '40px' }}
+                placeholder="Enter username"
                 required
               />
             </div>
@@ -79,52 +76,48 @@ export default function Login() {
 
           <div className="form-group">
             <label htmlFor="password">Password</label>
-            <div style={{ position: 'relative' }}>
-              <Lock size={18} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#64748b' }} />
+            <div className="input-with-icon input-with-toggle">
+              <Lock size={17} className="input-icon" />
               <input
                 id="password"
+                name="ft_login_pass"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                readOnly={!fieldsUnlocked}
+                onFocus={() => setFieldsUnlocked(true)}
+                onMouseDown={() => setFieldsUnlocked(true)}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"
-                style={{ paddingLeft: '40px', paddingRight: '40px' }}
                 required
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                style={{
-                  position: 'absolute',
-                  right: '14px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: '#64748b',
-                  display: 'flex',
-                  alignItems: 'center',
-                  padding: 0
-                }}
+                className="input-toggle-btn"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
             </div>
           </div>
 
-          <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '10px' }} disabled={isSubmitting}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            style={{ width: '100%', padding: '11px 20px', marginTop: '6px' }}
+            disabled={isSubmitting}
+          >
             {isSubmitting ? (
               <>
                 <Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} />
-                <span>Logging in...</span>
+                <span>Signing in...</span>
               </>
             ) : (
               <span>Sign In</span>
             )}
           </button>
         </form>
-
-
       </div>
     </div>
   );

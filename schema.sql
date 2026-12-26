@@ -201,3 +201,4 @@ ON DUPLICATE KEY UPDATE slug = slug;
 INSERT INTO biometric_devices (device_name, serial_number, api_key, location, is_active)
 VALUES ('Main Entrance Biometric', 'DEV-MAIN-001', 'bio_gym_main_default_key_2026', 'Front Desk / Entrance', 1)
 ON DUPLICATE KEY UPDATE serial_number = serial_number;
+

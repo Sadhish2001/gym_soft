@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { X, AlertCircle, CheckCircle } from 'lucide-react';
 import {
   todayDateInput,
@@ -12,6 +12,7 @@ export default function PaymentModal({
   isOpen,
   members = [],
   plans = [],
+  admissionFee = 0,
   token,
   API_URL,
   notify,
@@ -26,6 +27,17 @@ export default function PaymentModal({
   const [selectedInvoiceId, setSelectedInvoiceId] = useState('');
   const [loadingDues, setLoadingDues] = useState(false);
   const [settling, setSettling] = useState(false);
+  const [isFirstTimeMember, setIsFirstTimeMember] = useState(false);
+  const [memberWaivedAdmission, setMemberWaivedAdmission] = useState(false);
+  const [includeAdmissionFee, setIncludeAdmissionFee] = useState(false);
+
+  const plansRef = useRef(plans);
+  plansRef.current = plans;
+  const membersRef = useRef(members);
+  membersRef.current = members;
+  const admissionFeeRef = useRef(admissionFee);
+  admissionFeeRef.current = admissionFee;
+  const activeMemberRef = useRef('');
 
   const [settleForm, setSettleForm] = useState({
     amount: '',
@@ -38,6 +50,7 @@ export default function PaymentModal({
     member_id: '',
     plan_slug: 'monthly',
     plan_name: 'Monthly Plan',
+    admission_fee: 0,
     amount_due: 1000,
     amount_paid: 1000,
     payment_method: 'cash',
@@ -51,9 +64,13 @@ export default function PaymentModal({
   });
 
   const loadMemberPendingDues = useCallback(async (memberId, preferSettle = true) => {
+    activeMemberRef.current = String(memberId || '');
     if (!memberId || !token || !API_URL) {
       setPendingInvoices([]);
       setSelectedInvoiceId('');
+      setIsFirstTimeMember(false);
+      setMemberWaivedAdmission(false);
+      setIncludeAdmissionFee(false);
       setMode('new');
       return;
     }
@@ -62,9 +79,35 @@ export default function PaymentModal({
       const res = await fetch(`${API_URL}/payments/member/${memberId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
+      if (activeMemberRef.current !== String(memberId)) return;
       if (res.ok) {
         const data = await res.json();
-        const openInvoices = (data.payments || []).filter((p) => Number(p.balance_due) > 0);
+        const allPayments = data.payments || [];
+        const openInvoices = allPayments.filter((p) => Number(p.balance_due) > 0);
+        const firstTime = allPayments.length === 0;
+        const memberAppliesAdm = data.member?.apply_admission_fee === undefined ? true : Boolean(Number(data.member.apply_admission_fee));
+        const shouldApplyAdm = firstTime && memberAppliesAdm && Number(admissionFeeRef.current || 0) > 0;
+
+        setIsFirstTimeMember(firstTime);
+        setMemberWaivedAdmission(firstTime && !memberAppliesAdm);
+        setIncludeAdmissionFee(shouldApplyAdm);
+        setForm((prev) => {
+          if (String(prev.member_id) !== String(memberId)) return prev;
+          const plan = plansRef.current.find((p) => p.slug === prev.plan_slug);
+          if (!plan) return prev;
+          const planPrice = Number(plan.price || 0);
+          const admFee = shouldApplyAdm ? Number(admissionFeeRef.current || 0) : 0;
+          const total = Number((planPrice + admFee).toFixed(2));
+          if (Number(prev.admission_fee || 0) === admFee && Number(prev.amount_due) === total) {
+            return prev;
+          }
+          return {
+            ...prev,
+            admission_fee: admFee,
+            amount_due: total,
+            amount_paid: total
+          };
+        });
         setPendingInvoices(openInvoices);
         if (openInvoices.length > 0) {
           const first = openInvoices[0];
@@ -90,7 +133,9 @@ export default function PaymentModal({
       setSelectedInvoiceId('');
       setMode('new');
     } finally {
-      setLoadingDues(false);
+      if (activeMemberRef.current === String(memberId)) {
+        setLoadingDues(false);
+      }
     }
   }, [API_URL, token]);
 
@@ -98,13 +143,19 @@ export default function PaymentModal({
     if (!isOpen) return;
 
     if (editingPayment) {
+      activeMemberRef.current = String(editingPayment.member_id || '');
+      const existingAdm = Number(editingPayment.admission_fee || 0);
       setMode('new');
       setPendingInvoices([]);
       setSelectedInvoiceId('');
+      setIsFirstTimeMember(false);
+      setMemberWaivedAdmission(false);
+      setIncludeAdmissionFee(existingAdm > 0);
       setForm({
         member_id: String(editingPayment.member_id),
         plan_slug: editingPayment.plan_slug || 'monthly',
         plan_name: editingPayment.plan_name || 'Monthly Plan',
+        admission_fee: existingAdm,
         amount_due: Number(editingPayment.amount_due || 0),
         amount_paid: Number(editingPayment.amount_paid || 0),
         payment_method: editingPayment.payment_method || 'cash',
@@ -120,22 +171,39 @@ export default function PaymentModal({
     }
 
     const memberId = initialMember ? String(initialMember.id || initialMember.member_id) : '';
-    const planSlug = initialMember?.membership_type || 'monthly';
+    const fullMember = memberId
+      ? membersRef.current.find((mem) => String(mem.id) === memberId) || initialMember
+      : null;
+    const knownFirstTime = Boolean(
+      fullMember && fullMember.payment_count !== undefined && Number(fullMember.payment_count) === 0
+    );
+    const memberAppliesAdm = fullMember?.apply_admission_fee === undefined ? true : Boolean(Number(fullMember.apply_admission_fee));
+    const globalAdmFee = Number(admissionFeeRef.current || 0);
+    const shouldApplyAdm = knownFirstTime && memberAppliesAdm && globalAdmFee > 0;
+
+    const planSlug = fullMember?.membership_type || initialMember?.membership_type || 'monthly';
     const plan = plans.find((p) => p.slug === planSlug) || plans[0];
     const today = todayDateInput();
+    const expirySource = fullMember?.expiry_date || initialMember?.expiry_date;
     const start =
-      initialMember?.expiry_date && formatDateInput(initialMember.expiry_date) > today
-        ? formatDateInput(initialMember.expiry_date)
+      expirySource && formatDateInput(expirySource) > today
+        ? formatDateInput(expirySource)
         : today;
     const days = plan ? Number(plan.duration_days) : 30;
     const price = plan ? Number(plan.price) : 1000;
+    const admFee = shouldApplyAdm ? globalAdmFee : 0;
+    const totalDue = Number((price + admFee).toFixed(2));
 
+    setIsFirstTimeMember(knownFirstTime);
+    setMemberWaivedAdmission(knownFirstTime && !memberAppliesAdm);
+    setIncludeAdmissionFee(shouldApplyAdm);
     setForm({
       member_id: memberId,
       plan_slug: planSlug,
       plan_name: plan ? plan.name : `${planSlug.charAt(0).toUpperCase() + planSlug.slice(1)} Plan`,
-      amount_due: price,
-      amount_paid: price,
+      admission_fee: admFee,
+      amount_due: totalDue,
+      amount_paid: totalDue,
       payment_method: 'cash',
       payment_date: today,
       due_date: '',
@@ -149,28 +217,46 @@ export default function PaymentModal({
     if (memberId) {
       loadMemberPendingDues(memberId, true);
     } else {
+      activeMemberRef.current = '';
       setPendingInvoices([]);
       setSelectedInvoiceId('');
       setMode('new');
     }
-  }, [isOpen, initialMember, editingPayment, plans, loadMemberPendingDues]);
+  }, [isOpen, initialMember, editingPayment, plans, admissionFee, loadMemberPendingDues]);
 
   if (!isOpen) return null;
 
   const selectedInvoice = pendingInvoices.find((p) => String(p.id) === String(selectedInvoiceId)) || null;
   const totalPendingForMember = pendingInvoices.reduce((s, p) => s + Number(p.balance_due || 0), 0);
+  const selectedPlanObj = plans.find((p) => p.slug === form.plan_slug);
+  const globalAdmissionFee = Number(admissionFee || 0);
+  const displayAdmissionAmount = editingPayment
+    ? Number(form.admission_fee || editingPayment.admission_fee || globalAdmissionFee)
+    : globalAdmissionFee;
+  const fallbackPlanPrice = Math.max(
+    0,
+    Number((Number(form.amount_due || 0) - (includeAdmissionFee ? Number(form.admission_fee || 0) : 0)).toFixed(2))
+  );
+  const selectedPlanPrice = editingPayment
+    ? fallbackPlanPrice
+    : selectedPlanObj
+      ? Number(selectedPlanObj.price || 0)
+      : fallbackPlanPrice;
 
   const handlePlanChange = (slug) => {
     const plan = plans.find((p) => p.slug === slug);
     const days = plan ? Number(plan.duration_days) : slug === 'quarterly' ? 90 : slug === 'yearly' ? 365 : 30;
-    const price = plan ? Number(plan.price) : form.amount_due;
+    const basePrice = plan ? Number(plan.price) : form.amount_due;
+    const admFee = includeAdmissionFee ? globalAdmissionFee : 0;
+    const totalDue = Number((basePrice + admFee).toFixed(2));
     const start = form.period_start || todayDateInput();
     setForm((p) => ({
       ...p,
       plan_slug: slug,
       plan_name: plan ? plan.name : p.plan_name,
-      amount_due: price,
-      amount_paid: price,
+      admission_fee: admFee,
+      amount_due: totalDue,
+      amount_paid: totalDue,
       period_end: addDaysToDateInput(start, days)
     }));
   };
@@ -189,23 +275,63 @@ export default function PaymentModal({
     const m = members.find((mem) => String(mem.id) === memberId);
     const today = todayDateInput();
     const start = m?.expiry_date && formatDateInput(m.expiry_date) > today ? formatDateInput(m.expiry_date) : today;
-    setForm((p) => ({ ...p, member_id: memberId, period_start: start }));
+    const knownFirstTime = m ? Number(m.payment_count || 0) === 0 : false;
+    const memberAppliesAdm = m?.apply_admission_fee === undefined ? true : Boolean(Number(m.apply_admission_fee));
+    const shouldApplyAdm = knownFirstTime && memberAppliesAdm && globalAdmissionFee > 0;
+    setIsFirstTimeMember(knownFirstTime);
+    setMemberWaivedAdmission(knownFirstTime && !memberAppliesAdm);
+    setIncludeAdmissionFee(shouldApplyAdm);
+
     if (m) {
       const plan = plans.find((pl) => pl.slug === m.membership_type);
       const days = plan ? Number(plan.duration_days) : 30;
-      const price = plan ? Number(plan.price) : form.amount_due;
+      const basePrice = plan ? Number(plan.price) : form.amount_due;
+      const admFee = shouldApplyAdm ? globalAdmissionFee : 0;
+      const totalDue = Number((basePrice + admFee).toFixed(2));
       setForm((p) => ({
         ...p,
         member_id: memberId,
         plan_slug: m.membership_type,
         plan_name: plan ? plan.name : p.plan_name,
-        amount_due: price,
-        amount_paid: price,
+        admission_fee: admFee,
+        amount_due: totalDue,
+        amount_paid: totalDue,
         period_start: start,
         period_end: addDaysToDateInput(start, days)
       }));
+    } else {
+      const plan = plans.find((pl) => pl.slug === form.plan_slug);
+      const basePrice = plan ? Number(plan.price) : form.amount_due;
+      setForm((p) => ({
+        ...p,
+        member_id: '',
+        admission_fee: 0,
+        amount_due: basePrice,
+        amount_paid: basePrice,
+        period_start: start
+      }));
     }
     loadMemberPendingDues(memberId, true);
+  };
+
+  const handleToggleAdmissionFee = (checked) => {
+    setIncludeAdmissionFee(checked);
+    const plan = plans.find((pl) => pl.slug === form.plan_slug);
+    const activeAdmAmount = globalAdmissionFee || Number(editingPayment?.admission_fee || form.admission_fee || 0);
+    if (!plan) {
+      const fallbackAdm = checked ? activeAdmAmount : 0;
+      setForm((p) => ({ ...p, admission_fee: fallbackAdm }));
+      return;
+    }
+    const basePrice = Number(plan.price || 0);
+    const admFee = checked ? activeAdmAmount : 0;
+    const totalDue = Number((basePrice + admFee).toFixed(2));
+    setForm((p) => ({
+      ...p,
+      admission_fee: admFee,
+      amount_due: totalDue,
+      amount_paid: totalDue
+    }));
   };
 
   const handleSelectInvoice = (invId) => {
@@ -510,9 +636,55 @@ export default function PaymentModal({
               </div>
             </div>
 
+            {(globalAdmissionFee > 0 || Number(form.admission_fee || 0) > 0) && (
+              <div
+                className="info-box"
+                style={{
+                  marginBottom: '14px',
+                  background: includeAdmissionFee ? 'var(--primary-light)' : '#f8fafc',
+                  borderColor: includeAdmissionFee ? 'var(--primary-border)' : 'var(--glass-border)'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={includeAdmissionFee}
+                      onChange={(e) => handleToggleAdmissionFee(e.target.checked)}
+                    />
+                    <span>
+                      Include Admission Fee ({formatCurrency(displayAdmissionAmount)})
+                    </span>
+                  </label>
+                  {form.member_id && !editingPayment && (
+                    <span className={`badge ${isFirstTimeMember ? (memberWaivedAdmission ? 'badge-neutral' : 'badge-info') : 'badge-neutral'}`}>
+                      {isFirstTimeMember
+                        ? memberWaivedAdmission
+                          ? 'Waived on Registration'
+                          : 'First-Time Joining'
+                        : 'Existing Member'}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span>Plan Fee: <strong className="tabular-nums">{formatCurrency(selectedPlanPrice)}</strong></span>
+                  <span>+</span>
+                  <span>Admission Fee: <strong className="tabular-nums">{formatCurrency(includeAdmissionFee ? Number(form.admission_fee || displayAdmissionAmount) : 0)}</strong></span>
+                  <span>=</span>
+                  <span style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                    Total Due: <span className="tabular-nums">{formatCurrency(form.amount_due)}</span>
+                  </span>
+                </div>
+              </div>
+            )}
+
             <div className="form-grid">
               <div className="form-group">
-                <label htmlFor="pDue">Amount Due *</label>
+                <label htmlFor="pDue">
+                  {includeAdmissionFee && (globalAdmissionFee > 0 || Number(form.admission_fee || 0) > 0)
+                    ? 'Amount Due (Plan + Admission) *'
+                    : 'Amount Due *'}
+                </label>
                 <input
                   id="pDue"
                   type="number"

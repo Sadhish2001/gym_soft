@@ -491,6 +491,11 @@ export default function PaymentsModule({
                       </td>
                       <td>
                         <div style={{ fontWeight: 600 }}>{p.plan_name}</div>
+                        {Number(p.admission_fee || 0) > 0 && (
+                          <div className="member-sub" style={{ color: 'var(--primary)', fontWeight: 600 }}>
+                            Incl. Admission Fee: {formatCurrency(p.admission_fee)}
+                          </div>
+                        )}
                         {p.period_start && p.period_end && (
                           <div className="member-sub">
                             {formatDate(p.period_start, { month: 'short', day: 'numeric' })} – {formatDate(p.period_end, { month: 'short', day: 'numeric', year: 'numeric' })}
@@ -689,7 +694,8 @@ export default function PaymentsModule({
                             full_name: d.full_name,
                             membership_type: d.membership_type,
                             expiry_date: d.expiry_date,
-                            pending_balance: d.pending_balance
+                            pending_balance: d.pending_balance,
+                            payment_count: d.payment_count
                           })}
                           className="btn btn-primary btn-sm"
                         >

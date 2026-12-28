@@ -58,6 +58,15 @@ const initSchema = async () => {
     `);
 
     await db.query(`
+      CREATE TABLE IF NOT EXISTS gym_settings (
+        id INT PRIMARY KEY DEFAULT 1,
+        admission_fee DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+        updated_by INT DEFAULT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      )
+    `);
+
+    await db.query(`
       CREATE TABLE IF NOT EXISTS biometric_devices (
         id INT AUTO_INCREMENT PRIMARY KEY,
         device_name VARCHAR(100) NOT NULL,
@@ -93,6 +102,7 @@ const initSchema = async () => {
         member_id INT NOT NULL,
         plan_slug VARCHAR(50) DEFAULT NULL,
         plan_name VARCHAR(80) NOT NULL,
+        admission_fee DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
         amount_due DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
         amount_paid DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
         balance_due DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
@@ -170,9 +180,10 @@ const initSchema = async () => {
       // Ignore if members table doesn't exist yet
     }
 
-    // Add member_code and biometric_id to members
+    // Add member_code, biometric_id, and apply_admission_fee to members
     await addColumnIfMissing('members', 'member_code', 'VARCHAR(30) UNIQUE DEFAULT NULL');
     await addColumnIfMissing('members', 'biometric_id', 'VARCHAR(50) UNIQUE DEFAULT NULL');
+    await addColumnIfMissing('members', 'apply_admission_fee', 'TINYINT(1) NOT NULL DEFAULT 1');
 
     // Migrate any NULL or legacy member codes (e.g. MEM1002) to A0001..Z9999 (members table only)
     const [allMembers] = await db.query('SELECT id, member_code FROM members ORDER BY id ASC');
@@ -195,7 +206,8 @@ const initSchema = async () => {
       console.log(`✅ Migrated ${toMigrate.length} member ID(s) to A0001–Z9999 sequence.`);
     }
 
-    // Safely enhance checkins table
+    // Safely enhance checkins and payments tables
+    await addColumnIfMissing('payments', 'admission_fee', 'DECIMAL(10, 2) NOT NULL DEFAULT 0.00');
     await addColumnIfMissing('checkins', 'source', "ENUM('manual', 'biometric', 'import') NOT NULL DEFAULT 'manual'");
     await addColumnIfMissing('checkins', 'device_id', 'VARCHAR(80) DEFAULT NULL');
     await addColumnIfMissing('checkins', 'notes', 'VARCHAR(255) DEFAULT NULL');
@@ -244,6 +256,11 @@ const initSchema = async () => {
         'Hello {name}, friendly reminder from {gym_name}: your {plan} membership expires on {expiry_date} ({days_left} day(s) remaining). Please renew to continue uninterrupted workouts!',
         'Hello {name}, thank you for your payment at {gym_name}! Receipt: {receipt_no} | Plan: {plan} | Paid: Rs. {amount_paid} | Balance: Rs. {balance_due}. Your PDF receipt is attached.'
       ]
+    );
+
+    // Seed default gym billing settings (separate admission fee)
+    await db.query(
+      'INSERT INTO gym_settings (id, admission_fee) VALUES (1, 0.00) ON DUPLICATE KEY UPDATE id = id'
     );
 
     // Seed standard plans

@@ -129,7 +129,12 @@ const buildReceiptPdfBuffer = (payment, gymName = 'FlexTrack Gym') => {
   drawText('COVERAGE PERIOD', 270, tableTop - 19, 8.5, true, 0.28, 0.33, 0.41);
   drawRightText('AMOUNT DUE', W - 78, tableTop - 19, 8.5, true, 0.28, 0.33, 0.41);
 
-  // Table Row
+  // Table Rows (Plan + optional One-Time Admission Fee)
+  const rawAdmFee = Number(payment.admission_fee || 0);
+  const rawDue = Number(payment.amount_due || 0);
+  const admFee = rawAdmFee > 0 ? Math.max(0, Math.min(rawAdmFee, rawDue)) : 0;
+  const planFee = Math.max(0, Number((rawDue - admFee).toFixed(2)));
+
   const rowY = tableTop - 66;
   drawText(payment.plan_name || 'Gym Membership', 78, rowY + 6, 11, true, 0.06, 0.09, 0.16);
   if (payment.period_start && payment.period_end) {
@@ -137,12 +142,21 @@ const buildReceiptPdfBuffer = (payment, gymName = 'FlexTrack Gym') => {
   } else {
     drawText('-', 270, rowY + 6, 9.5, false, 0.28, 0.33, 0.41);
   }
-  drawRightText(formatMoney(payment.amount_due), W - 78, rowY + 6, 11, true, 0.06, 0.09, 0.16);
+  drawRightText(formatMoney(admFee > 0 ? planFee : rawDue), W - 78, rowY + 6, 11, true, 0.06, 0.09, 0.16);
 
-  drawLine(62, rowY - 14, W - 62, rowY - 14, 0.88, 0.91, 0.94, 0.8);
+  let dividerY = rowY - 14;
+  if (admFee > 0) {
+    const admRowY = rowY - 22;
+    drawText('Admission Fee (One-Time Joining)', 78, admRowY + 6, 10, false, 0.28, 0.33, 0.41);
+    drawText('One-time', 270, admRowY + 6, 9.5, false, 0.28, 0.33, 0.41);
+    drawRightText(formatMoney(admFee), W - 78, admRowY + 6, 10, true, 0.06, 0.09, 0.16);
+    dividerY = admRowY - 14;
+  }
+
+  drawLine(62, dividerY, W - 62, dividerY, 0.88, 0.91, 0.94, 0.8);
 
   // Totals Summary Box
-  const sumTop = rowY - 38;
+  const sumTop = dividerY - 24;
   fillRect(310, sumTop - 94, W - 372, 94, 0.973, 0.980, 0.988);
   strokeRect(310, sumTop - 94, W - 372, 94, 0.886, 0.910, 0.941, 0.8);
 

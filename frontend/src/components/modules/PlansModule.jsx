@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus, Edit, Trash2, Layers, CheckCircle, X } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Plus, Edit, Trash2, Layers, CheckCircle, X, IndianRupee, Save } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 
 export default function PlansModule({
@@ -7,11 +7,15 @@ export default function PlansModule({
   API_URL,
   userRole,
   plans = [],
+  admissionFee = 0,
   onPlansUpdated,
+  onAdmissionFeeUpdated,
   notify
 }) {
   const [modalMode, setModalMode] = useState(null); // null | 'new' | planObject
   const [saving, setSaving] = useState(false);
+  const [admissionInput, setAdmissionInput] = useState(String(admissionFee ?? 0));
+  const [savingAdmission, setSavingAdmission] = useState(false);
   const [planForm, setPlanForm] = useState({
     name: '',
     duration_days: 30,
@@ -19,6 +23,10 @@ export default function PlansModule({
     description: '',
     is_active: true
   });
+
+  useEffect(() => {
+    setAdmissionInput(String(admissionFee ?? 0));
+  }, [admissionFee]);
 
   const isOwner = userRole === 'owner';
   const activeCount = plans.filter((p) => Boolean(p.is_active)).length;
@@ -43,6 +51,34 @@ export default function PlansModule({
       description: plan.description || '',
       is_active: Boolean(plan.is_active)
     });
+  };
+
+  const handleSaveAdmissionFee = async (e) => {
+    e.preventDefault();
+    const numericFee = admissionInput === '' ? 0 : Number(admissionInput);
+    if (Number.isNaN(numericFee) || numericFee < 0) {
+      notify('danger', 'Admission fee must be 0 or greater');
+      return;
+    }
+    setSavingAdmission(true);
+    try {
+      const res = await fetch(`${API_URL}/payments/admission-fee`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ admission_fee: numericFee })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notify('success', `Admission fee updated to ${formatCurrency(numericFee)}!`);
+        if (onAdmissionFeeUpdated) await onAdmissionFeeUpdated();
+      } else {
+        notify('danger', data.message || 'Failed to update admission fee');
+      }
+    } catch {
+      notify('danger', 'Server connection error');
+    } finally {
+      setSavingAdmission(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -102,7 +138,7 @@ export default function PlansModule({
   return (
     <div>
       {/* KPI Summary */}
-      <section className="stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', maxWidth: '520px' }}>
+      <section className="stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', maxWidth: '780px' }}>
         <div className="stat-card">
           <div className="stat-info">
             <h3>Total Plans</h3>
@@ -119,7 +155,61 @@ export default function PlansModule({
           </div>
           <div className="stat-icon"><CheckCircle size={22} /></div>
         </div>
+        <div className="stat-card info">
+          <div className="stat-info">
+            <h3>Admission Fee</h3>
+            <div className="stat-value">{formatCurrency(admissionFee)}</div>
+            <div className="stat-sub">Separate one-time joining fee</div>
+          </div>
+          <div className="stat-icon"><IndianRupee size={22} /></div>
+        </div>
       </section>
+
+      {/* Separate One-Time Admission Fee Panel */}
+      <div className="quick-checkin-card" style={{ marginBottom: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
+          <div style={{ flex: '1 1 320px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+              <h3 style={{ fontSize: '1.08rem', fontWeight: 700 }}>One-Time Admission Fee</h3>
+              <span className="badge badge-info">Separate from Plans</span>
+            </div>
+            <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
+              Added on top of the selected plan when creating a new member (e.g., Monthly ₹1,000 + Admission {formatCurrency(admissionFee || 300)}). Can be unticked per customer during registration, and any price update here applies to future registrations and unpaid new members.
+            </p>
+          </div>
+
+          {isOwner ? (
+            <form
+              onSubmit={handleSaveAdmissionFee}
+              style={{ display: 'flex', alignItems: 'flex-end', gap: '10px', flexWrap: 'wrap' }}
+            >
+              <div className="form-group" style={{ marginBottom: 0, width: '170px' }}>
+                <label htmlFor="globalAdmissionFee">Admission Fee (₹)</label>
+                <input
+                  id="globalAdmissionFee"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={admissionInput}
+                  onChange={(e) => setAdmissionInput(e.target.value)}
+                  placeholder="e.g. 300"
+                  style={{ background: '#ffffff' }}
+                />
+              </div>
+              <button type="submit" disabled={savingAdmission} className="btn btn-primary" style={{ height: '41px' }}>
+                <Save size={15} /> {savingAdmission ? 'Saving...' : 'Save Fee'}
+              </button>
+            </form>
+          ) : (
+            <div className="info-box" style={{ background: '#ffffff', minWidth: '170px', textAlign: 'center' }}>
+              <div className="member-sub">CURRENT ADMISSION FEE</div>
+              <div className="tabular-nums" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary)' }}>
+                {formatCurrency(admissionFee)}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Plans Management Panel */}
       <div className="panel-card">

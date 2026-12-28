@@ -189,7 +189,14 @@ export default function MemberDetailsModal({
                       <tr key={p.id}>
                         <td style={{ fontWeight: 600, fontSize: '0.8rem' }}>{p.receipt_no}</td>
                         <td>{formatDate(p.payment_date)}</td>
-                        <td>{p.plan_name}</td>
+                        <td>
+                          <div>{p.plan_name}</div>
+                          {Number(p.admission_fee || 0) > 0 && (
+                            <div className="member-sub" style={{ color: 'var(--primary)' }}>
+                              + Adm. {formatCurrency(p.admission_fee)}
+                            </div>
+                          )}
+                        </td>
                         <td className="tabular-nums" style={{ color: 'var(--success)', fontWeight: 600 }}>
                           {formatCurrency(p.amount_paid)}
                         </td>

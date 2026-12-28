@@ -40,6 +40,7 @@ export default function Dashboard() {
   const [allMembers, setAllMembers] = useState([]);
   const [managers, setManagers] = useState([]);
   const [plans, setPlans] = useState([]);
+  const [admissionFee, setAdmissionFee] = useState(0);
   const [stats, setStats] = useState({
     totalMembers: 0,
     activeMembers: 0,
@@ -159,6 +160,21 @@ export default function Dashboard() {
     }
   }, [API_URL, token]);
 
+  const fetchAdmissionFee = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch(`${API_URL}/payments/admission-fee`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAdmissionFee(Number(data.admission_fee || 0));
+      }
+    } catch (err) {
+      console.error('Error fetching admission fee:', err);
+    }
+  }, [API_URL, token]);
+
   const fetchManagers = useCallback(async () => {
     if (!token || user?.role !== 'owner') return;
     try {
@@ -175,9 +191,10 @@ export default function Dashboard() {
     if (token) {
       fetchStats();
       fetchPlans();
+      fetchAdmissionFee();
       fetchAllMembers();
     }
-  }, [token, fetchStats, fetchPlans, fetchAllMembers]);
+  }, [token, fetchStats, fetchPlans, fetchAdmissionFee, fetchAllMembers]);
 
   useEffect(() => {
     if (token) {
@@ -208,11 +225,14 @@ export default function Dashboard() {
         email: formData.email,
         phone: formData.phone,
         biometric_id: formData.biometric_id || '',
-        status: formData.status,
         membership_type: formData.membership_type,
         join_date: formData.join_date,
-        expiry_date: formData.expiry_date
+        expiry_date: formData.expiry_date,
+        apply_admission_fee: Boolean(formData.apply_admission_fee)
       };
+      if (editingMember) {
+        memberPayload.status = formData.status;
+      }
 
       const res = await fetch(url, {
         method,
@@ -241,6 +261,7 @@ export default function Dashboard() {
             member_id: data.id,
             plan_slug: formData.membership_type,
             plan_name: plan ? plan.name : `${formData.membership_type} Plan`,
+            admission_fee: Number(formData.admission_fee || 0),
             amount_due: Number(formData.amount_due || 0),
             amount_paid: Number(formData.amount_paid || 0),
             payment_method: formData.payment_method || 'cash',
@@ -583,7 +604,9 @@ export default function Dashboard() {
               API_URL={API_URL}
               userRole={user?.role}
               plans={plans}
+              admissionFee={admissionFee}
               onPlansUpdated={fetchPlans}
+              onAdmissionFeeUpdated={fetchAdmissionFee}
               notify={triggerNotification}
             />
           )}
@@ -638,6 +661,7 @@ export default function Dashboard() {
         isOpen={isMemberModalOpen}
         editingMember={editingMember}
         plans={plans}
+        admissionFee={admissionFee}
         onClose={() => setIsMemberModalOpen(false)}
         onSubmit={handleMemberSubmit}
       />
@@ -663,6 +687,7 @@ export default function Dashboard() {
         isOpen={isPaymentModalOpen}
         members={allMembers}
         plans={plans}
+        admissionFee={admissionFee}
         token={token}
         API_URL={API_URL}
         notify={triggerNotification}

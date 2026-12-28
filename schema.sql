@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS plans (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
+-- Table for Gym-wide Billing Settings (Separate One-Time Admission Fee)
+CREATE TABLE IF NOT EXISTS gym_settings (
+    id INT PRIMARY KEY DEFAULT 1,
+    admission_fee DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    updated_by INT DEFAULT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+);
+
 -- Table for Gym Members details (no portal login required; linked by biometric_id)
 CREATE TABLE IF NOT EXISTS members (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -40,6 +49,7 @@ CREATE TABLE IF NOT EXISTS members (
     join_date DATE NOT NULL,
     expiry_date DATE NOT NULL,
     membership_type VARCHAR(50) NOT NULL,
+    apply_admission_fee TINYINT(1) NOT NULL DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     created_by INT DEFAULT NULL,
     updated_by INT DEFAULT NULL,
@@ -105,6 +115,7 @@ CREATE TABLE IF NOT EXISTS payments (
     member_id INT NOT NULL,
     plan_slug VARCHAR(50) DEFAULT NULL,
     plan_name VARCHAR(80) NOT NULL,
+    admission_fee DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
     amount_due DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
     amount_paid DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
     balance_due DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
@@ -187,6 +198,10 @@ INSERT INTO whatsapp_settings (
     'Hello {name}, friendly reminder from {gym_name}: your {plan} membership expires on {expiry_date} ({days_left} day(s) remaining). Please renew to continue uninterrupted workouts!',
     'Hello {name}, thank you for your payment at {gym_name}! Receipt: {receipt_no} | Plan: {plan} | Paid: Rs. {amount_paid} | Balance: Rs. {balance_due}. Your PDF receipt is attached.'
 )
+ON DUPLICATE KEY UPDATE id = id;
+
+INSERT INTO gym_settings (id, admission_fee)
+VALUES (1, 0.00)
 ON DUPLICATE KEY UPDATE id = id;
 
 -- Seed default standard membership plans

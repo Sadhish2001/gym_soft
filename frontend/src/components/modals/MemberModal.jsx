@@ -4,17 +4,27 @@ import {
   todayDateInput,
   formatDateInput,
   addDaysToDateInput,
-  formatPlanLabel
+  formatPlanLabel,
+  formatCurrency
 } from '../../utils/formatters';
+
+const computeInitialFees = (plan, useAdmission, globalAdmissionFee) => {
+  const planPrice = plan ? Number(plan.price || 0) : 1000;
+  const globalAdm = Number(globalAdmissionFee || 0);
+  const appliedAdmission = useAdmission ? globalAdm : 0;
+  const totalDue = Number((planPrice + appliedAdmission).toFixed(2));
+  return { planPrice, globalAdm, appliedAdmission, totalDue };
+};
 
 export default function MemberModal({
   isOpen,
   editingMember,
   plans = [],
+  admissionFee = 0,
   onClose,
   onSubmit
 }) {
-  const [recordInitialPayment, setRecordInitialPayment] = useState(true);
+  const [recordInitialPayment, setRecordInitialPayment] = useState(false);
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
@@ -24,6 +34,8 @@ export default function MemberModal({
     membership_type: 'monthly',
     join_date: todayDateInput(),
     expiry_date: addDaysToDateInput(todayDateInput(), 30),
+    apply_admission_fee: true,
+    admission_fee: 0,
     amount_due: 1000,
     amount_paid: 1000,
     payment_method: 'cash',
@@ -34,10 +46,13 @@ export default function MemberModal({
   const activePlans = plans.filter((p) => Boolean(p.is_active) || p.slug === formData.membership_type);
   const plansRef = useRef(plans);
   plansRef.current = plans;
+  const admissionFeeRef = useRef(admissionFee);
+  admissionFeeRef.current = admissionFee;
 
   useEffect(() => {
     if (!isOpen) return;
     const currentPlans = plansRef.current;
+    const currentAdmFee = Number(admissionFeeRef.current || 0);
 
     if (editingMember) {
       setRecordInitialPayment(false);
@@ -51,6 +66,8 @@ export default function MemberModal({
         membership_type: editingMember.membership_type || (currentPlans[0]?.slug || 'monthly'),
         join_date: formatDateInput(editingMember.join_date),
         expiry_date: formatDateInput(editingMember.expiry_date),
+        apply_admission_fee: editingMember.apply_admission_fee === undefined ? true : Boolean(Number(editingMember.apply_admission_fee)),
+        admission_fee: 0,
         amount_due: existingPlan ? Number(existingPlan.price) : 0,
         amount_paid: existingPlan ? Number(existingPlan.price) : 0,
         payment_method: 'cash',
@@ -64,9 +81,9 @@ export default function MemberModal({
         currentPlans.find((p) => Boolean(p.is_active)) ||
         currentPlans[0];
       const slug = defaultPlan ? defaultPlan.slug : 'monthly';
-      const price = defaultPlan ? Number(defaultPlan.price) : 1000;
       const days = defaultPlan ? Number(defaultPlan.duration_days) : 30;
-      setRecordInitialPayment(true);
+      const { appliedAdmission, totalDue } = computeInitialFees(defaultPlan, true, currentAdmFee);
+      setRecordInitialPayment(false);
       setFormData({
         full_name: '',
         email: '',
@@ -76,8 +93,10 @@ export default function MemberModal({
         membership_type: slug,
         join_date: today,
         expiry_date: addDaysToDateInput(today, days),
-        amount_due: price,
-        amount_paid: price,
+        apply_admission_fee: true,
+        admission_fee: appliedAdmission,
+        amount_due: totalDue,
+        amount_paid: totalDue,
         payment_method: 'cash',
         due_date: '',
         reference_no: ''
@@ -85,7 +104,30 @@ export default function MemberModal({
     }
   }, [isOpen, editingMember]);
 
+  useEffect(() => {
+    if (!isOpen || editingMember) return;
+    const plan = plansRef.current.find((p) => p.slug === formData.membership_type);
+    const { appliedAdmission, totalDue } = computeInitialFees(plan, formData.apply_admission_fee, admissionFee);
+    setFormData((prev) => {
+      if (Number(prev.admission_fee || 0) === appliedAdmission && Number(prev.amount_due) === totalDue) {
+        return prev;
+      }
+      return {
+        ...prev,
+        admission_fee: appliedAdmission,
+        amount_due: totalDue,
+        amount_paid: totalDue
+      };
+    });
+  }, [admissionFee, isOpen, editingMember, formData.membership_type, formData.apply_admission_fee]);
+
   if (!isOpen) return null;
+
+  const selectedPlan = plans.find((p) => p.slug === formData.membership_type);
+  const selectedPlanPrice = selectedPlan ? Number(selectedPlan.price || 0) : 0;
+  const globalAdmissionFee = Number(admissionFee || 0);
+  const appliedAdmissionFee = formData.apply_admission_fee ? globalAdmissionFee : 0;
+  const totalJoiningFee = Number((selectedPlanPrice + appliedAdmissionFee).toFixed(2));
 
   const handlePlanOrJoinChange = (newJoin, newPlanSlug) => {
     const plan = plans.find((p) => p.slug === newPlanSlug);
@@ -96,15 +138,27 @@ export default function MemberModal({
         : newPlanSlug === 'yearly'
           ? 365
           : 30;
-    const price = plan ? Number(plan.price) : formData.amount_due;
+    const { appliedAdmission, totalDue } = computeInitialFees(plan, formData.apply_admission_fee, globalAdmissionFee);
 
     setFormData((prev) => ({
       ...prev,
       join_date: newJoin,
       membership_type: newPlanSlug,
       expiry_date: !editingMember && newJoin ? addDaysToDateInput(newJoin, days) : prev.expiry_date,
-      amount_due: !editingMember ? price : prev.amount_due,
-      amount_paid: !editingMember ? price : prev.amount_paid
+      admission_fee: !editingMember ? appliedAdmission : prev.admission_fee,
+      amount_due: !editingMember && plan ? totalDue : prev.amount_due,
+      amount_paid: !editingMember && plan ? totalDue : prev.amount_paid
+    }));
+  };
+
+  const handleToggleAdmissionFee = (checked) => {
+    const { appliedAdmission, totalDue } = computeInitialFees(selectedPlan, checked, globalAdmissionFee);
+    setFormData((prev) => ({
+      ...prev,
+      apply_admission_fee: checked,
+      admission_fee: appliedAdmission,
+      amount_due: selectedPlan ? totalDue : prev.amount_due,
+      amount_paid: selectedPlan ? totalDue : prev.amount_paid
     }));
   };
 
@@ -184,7 +238,41 @@ export default function MemberModal({
             </div>
           </div>
 
-          <div className="form-grid">
+          {editingMember ? (
+            <div className="form-grid">
+              <div className="form-group">
+                <label htmlFor="mPlan">Membership Plan *</label>
+                <select
+                  id="mPlan"
+                  value={formData.membership_type}
+                  onChange={(e) => handlePlanOrJoinChange(formData.join_date, e.target.value)}
+                >
+                  {activePlans.length > 0 ? (
+                    activePlans.map((pl) => (
+                      <option key={pl.slug} value={pl.slug}>
+                        {pl.name}
+                      </option>
+                    ))
+                  ) : (
+                    <option value={formData.membership_type}>
+                      {formatPlanLabel(formData.membership_type, plans)}
+                    </option>
+                  )}
+                </select>
+              </div>
+              <div className="form-group">
+                <label htmlFor="mStatus">Membership Status *</label>
+                <select
+                  id="mStatus"
+                  value={formData.status}
+                  onChange={(e) => setFormData((p) => ({ ...p, status: e.target.value }))}
+                >
+                  <option value="active">Active</option>
+                  <option value="expired">Expired</option>
+                </select>
+              </div>
+            </div>
+          ) : (
             <div className="form-group">
               <label htmlFor="mPlan">Membership Plan *</label>
               <select
@@ -205,18 +293,7 @@ export default function MemberModal({
                 )}
               </select>
             </div>
-            <div className="form-group">
-              <label htmlFor="mStatus">Membership Status *</label>
-              <select
-                id="mStatus"
-                value={formData.status}
-                onChange={(e) => setFormData((p) => ({ ...p, status: e.target.value }))}
-              >
-                <option value="active">Active</option>
-                <option value="expired">Expired</option>
-              </select>
-            </div>
-          </div>
+          )}
 
           <div className="form-grid">
             <div className="form-group">
@@ -242,6 +319,67 @@ export default function MemberModal({
           </div>
 
           {!editingMember && (
+            <div
+              className="info-box"
+              style={{
+                marginTop: '6px',
+                marginBottom: '12px',
+                background: formData.apply_admission_fee && globalAdmissionFee > 0 ? 'var(--primary-light)' : '#f8fafc',
+                borderColor: formData.apply_admission_fee && globalAdmissionFee > 0 ? 'var(--primary-border)' : 'var(--glass-border)'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={formData.apply_admission_fee}
+                    onChange={(e) => handleToggleAdmissionFee(e.target.checked)}
+                  />
+                  <span>
+                    Apply One-Time Admission Fee ({formatCurrency(globalAdmissionFee)})
+                  </span>
+                </label>
+                <span className={`badge ${formData.apply_admission_fee && globalAdmissionFee > 0 ? 'badge-info' : 'badge-neutral'}`}>
+                  {globalAdmissionFee === 0
+                    ? 'Not Set in Plans'
+                    : formData.apply_admission_fee
+                      ? 'Included'
+                      : 'Waived'}
+                </span>
+              </div>
+              <div style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <span>Plan Fee: <strong className="tabular-nums">{formatCurrency(selectedPlanPrice)}</strong></span>
+                <span>+</span>
+                <span>
+                  Admission Fee:{' '}
+                  <strong className="tabular-nums">
+                    {formatCurrency(appliedAdmissionFee)}
+                  </strong>
+                </span>
+                <span>=</span>
+                <span style={{ color: 'var(--primary)', fontWeight: 700 }}>
+                  Total Joining Fee: <span className="tabular-nums">{formatCurrency(totalJoiningFee)}</span>
+                </span>
+              </div>
+            </div>
+          )}
+
+          {editingMember && Number(editingMember.payment_count || 0) === 0 && globalAdmissionFee > 0 && (
+            <div className="info-box" style={{ marginTop: '6px', marginBottom: '12px' }}>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={formData.apply_admission_fee}
+                  onChange={(e) => handleToggleAdmissionFee(e.target.checked)}
+                />
+                <span>
+                  Apply One-Time Admission Fee ({formatCurrency(globalAdmissionFee)}) on first payment
+                </span>
+              </label>
+            </div>
+          )}
+
+          {!editingMember && (
             <div className="info-box" style={{ marginTop: '6px' }}>
               <label className="checkbox-row" style={{ marginBottom: recordInitialPayment ? '14px' : 0 }}>
                 <input
@@ -256,7 +394,11 @@ export default function MemberModal({
                 <>
                   <div className="form-grid">
                     <div className="form-group">
-                      <label htmlFor="initDue">Plan Fee / Amount Due</label>
+                      <label htmlFor="initDue">
+                        {appliedAdmissionFee > 0
+                          ? 'Plan + Admission Fee / Amount Due'
+                          : 'Plan Fee / Amount Due'}
+                      </label>
                       <input
                         id="initDue"
                         type="number"

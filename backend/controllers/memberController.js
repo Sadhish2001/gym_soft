@@ -38,6 +38,7 @@ const MEMBER_SELECT_SQL = `
     m.join_date,
     m.expiry_date,
     m.membership_type,
+    m.apply_admission_fee,
     m.created_at,
     m.created_by,
     m.updated_by,
@@ -152,7 +153,7 @@ exports.getMemberById = async (req, res) => {
 // @desc    Create a new gym member (staff-managed, linked by optional Biometric ID - no member login created)
 // @access  Private (Owner/Manager only)
 exports.createMember = async (req, res) => {
-  const { full_name, email, phone, status, join_date, expiry_date, membership_type, biometric_id } = req.body;
+  const { full_name, email, phone, status, join_date, expiry_date, membership_type, biometric_id, apply_admission_fee } = req.body;
 
   if (!full_name || !phone || !join_date || !expiry_date || !membership_type) {
     return res.status(400).json({ message: 'Please enter all required fields' });
@@ -197,10 +198,17 @@ exports.createMember = async (req, res) => {
     // 3. Generate sequential member_code (A0001..A9999, B0001..Z9999 — members only)
     const memberCode = await getNextMemberCode(connection);
 
-    // 4. Create member record directly (no member user login needed)
+    // 4. Automatically compute membership status from expiry date unless explicitly provided
+    const todayStr = toDateStr(new Date());
+    const expiryStr = String(expiry_date).slice(0, 10);
+    const computedStatus = expiryStr && expiryStr < todayStr ? 'expired' : 'active';
+    const resolvedStatus = status === 'active' || status === 'expired' ? status : computedStatus;
+    const applyAdmissionFlag = apply_admission_fee === false || apply_admission_fee === 0 ? 0 : 1;
+
+    // 5. Create member record directly (no member user login needed)
     const [memberResult] = await connection.query(
-      'INSERT INTO members (member_code, biometric_id, full_name, email, phone, status, join_date, expiry_date, membership_type, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [memberCode, cleanBiometricId, full_name, cleanEmail, phone, status || 'active', join_date, expiry_date, membership_type, req.user.id]
+      'INSERT INTO members (member_code, biometric_id, full_name, email, phone, status, join_date, expiry_date, membership_type, apply_admission_fee, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [memberCode, cleanBiometricId, full_name, cleanEmail, phone, resolvedStatus, join_date, expiry_date, membership_type, applyAdmissionFlag, req.user.id]
     );
 
     await connection.commit();
@@ -213,10 +221,11 @@ exports.createMember = async (req, res) => {
       full_name,
       email: cleanEmail,
       phone,
-      status: status || 'active',
+      status: resolvedStatus,
       join_date,
       expiry_date,
-      membership_type
+      membership_type,
+      apply_admission_fee: applyAdmissionFlag
     });
 
   } catch (err) {
@@ -240,7 +249,7 @@ exports.createMember = async (req, res) => {
 // @access  Private (Owner/Manager only)
 exports.updateMember = async (req, res) => {
   const memberId = req.params.id;
-  const { full_name, email, phone, status, join_date, expiry_date, membership_type, biometric_id } = req.body;
+  const { full_name, email, phone, status, join_date, expiry_date, membership_type, biometric_id, apply_admission_fee } = req.body;
 
   if (!full_name || !phone || !join_date || !expiry_date || !membership_type) {
     return res.status(400).json({ message: 'Please enter all required fields' });
@@ -290,10 +299,17 @@ exports.updateMember = async (req, res) => {
       }
     }
 
+    const applyAdmissionFlag =
+      apply_admission_fee === undefined
+        ? Number(member.apply_admission_fee ?? 1)
+        : apply_admission_fee
+          ? 1
+          : 0;
+
     // Update member details
     await connection.query(
-      'UPDATE members SET full_name = ?, email = ?, phone = ?, status = ?, join_date = ?, expiry_date = ?, membership_type = ?, biometric_id = ?, updated_by = ? WHERE id = ?',
-      [full_name, cleanEmail, phone, status, join_date, expiry_date, membership_type, cleanBiometricId, req.user.id, memberId]
+      'UPDATE members SET full_name = ?, email = ?, phone = ?, status = ?, join_date = ?, expiry_date = ?, membership_type = ?, biometric_id = ?, apply_admission_fee = ?, updated_by = ? WHERE id = ?',
+      [full_name, cleanEmail, phone, status, join_date, expiry_date, membership_type, cleanBiometricId, applyAdmissionFlag, req.user.id, memberId]
     );
 
     await connection.commit();
@@ -308,7 +324,8 @@ exports.updateMember = async (req, res) => {
       status,
       join_date,
       expiry_date,
-      membership_type
+      membership_type,
+      apply_admission_fee: applyAdmissionFlag
     });
   } catch (err) {
     await connection.rollback();

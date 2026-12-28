@@ -10,6 +10,10 @@ router.post('/plans', authMiddleware, requireRole('owner'), paymentController.cr
 router.put('/plans/:id', authMiddleware, requireRole('owner'), paymentController.updatePlan);
 router.delete('/plans/:id', authMiddleware, requireRole('owner'), paymentController.deletePlan);
 
+// Global Admission Fee settings (separate from individual plans)
+router.get('/admission-fee', authMiddleware, paymentController.getAdmissionFee);
+router.put('/admission-fee', authMiddleware, requireRole('owner'), paymentController.updateAdmissionFee);
+
 // Member can view their own payment records
 router.get('/member/:memberId', authMiddleware, paymentController.getMemberPayments);
 

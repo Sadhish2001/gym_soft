@@ -7,6 +7,11 @@ export default function ReceiptModal({ isOpen, payment, token, API_URL, notify, 
 
   if (!isOpen || !payment) return null;
 
+  const rawAdmFee = Number(payment.admission_fee || 0);
+  const rawDue = Number(payment.amount_due || 0);
+  const admFee = rawAdmFee > 0 ? Math.max(0, Math.min(rawAdmFee, rawDue)) : 0;
+  const planFee = Math.max(0, Number((rawDue - admFee).toFixed(2)));
+
   const handleDownloadPdf = async () => {
     try {
       await downloadPdfWithAuth(
@@ -110,13 +115,30 @@ export default function ReceiptModal({ isOpen, payment, token, API_URL, notify, 
                   )}
                 </td>
                 <td className="tabular-nums" style={{ textAlign: 'right', fontWeight: 600 }}>
-                  {formatCurrency(payment.amount_due)}
+                  {formatCurrency(admFee > 0 ? planFee : rawDue)}
                 </td>
               </tr>
+              {admFee > 0 && (
+                <tr>
+                  <td>
+                    <div style={{ fontWeight: 600 }}>Admission Fee</div>
+                    <div className="member-sub">One-time joining fee</div>
+                  </td>
+                  <td className="tabular-nums" style={{ textAlign: 'right', fontWeight: 600 }}>
+                    {formatCurrency(admFee)}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
 
           <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.9rem' }}>
+            {admFee > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-secondary)' }}>Total Amount Due</span>
+                <strong className="tabular-nums">{formatCurrency(payment.amount_due)}</strong>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--text-secondary)' }}>Amount Paid</span>
               <strong className="tabular-nums" style={{ color: 'var(--success)' }}>{formatCurrency(payment.amount_paid)}</strong>

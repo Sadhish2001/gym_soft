@@ -157,6 +157,45 @@ exports.updatePlan = async (req, res) => {
   }
 };
 
+// @route   GET /api/payments/admission-fee
+// @desc    Get global one-time admission fee setting
+// @access  Private (Owner/Manager)
+exports.getAdmissionFee = async (req, res) => {
+  try {
+    const [rows] = await db.query('SELECT admission_fee, updated_at FROM gym_settings WHERE id = 1 LIMIT 1');
+    const admissionFee = rows.length > 0 ? Number(rows[0].admission_fee || 0) : 0;
+    res.json({ admission_fee: admissionFee, updated_at: rows[0]?.updated_at || null });
+  } catch (err) {
+    console.error('Get Admission Fee Error:', err);
+    res.status(500).json({ message: 'Server error retrieving admission fee' });
+  }
+};
+
+// @route   PUT /api/payments/admission-fee
+// @desc    Update global one-time admission fee setting (Owner only)
+// @access  Private (Owner only)
+exports.updateAdmissionFee = async (req, res) => {
+  const { admission_fee } = req.body;
+  const feeNum = admission_fee === '' || admission_fee === null || admission_fee === undefined ? 0 : Number(admission_fee);
+
+  if (Number.isNaN(feeNum) || feeNum < 0) {
+    return res.status(400).json({ message: 'Admission fee must be a valid non-negative number' });
+  }
+
+  try {
+    await db.query(
+      `INSERT INTO gym_settings (id, admission_fee, updated_by)
+       VALUES (1, ?, ?)
+       ON DUPLICATE KEY UPDATE admission_fee = VALUES(admission_fee), updated_by = VALUES(updated_by)`,
+      [feeNum, req.user.id]
+    );
+    res.json({ message: 'Admission fee updated successfully', admission_fee: feeNum });
+  } catch (err) {
+    console.error('Update Admission Fee Error:', err);
+    res.status(500).json({ message: 'Server error updating admission fee' });
+  }
+};
+
 // ================= PAYMENTS MODULE =================
 
 // @route   GET /api/payments/summary
@@ -459,7 +498,14 @@ exports.getMemberPayments = async (req, res) => {
       { totalBilled: 0, totalPaid: 0, totalPending: 0 }
     );
 
-    res.json({ payments, summary });
+    res.json({
+      payments,
+      summary,
+      member: {
+        id: members[0].id,
+        apply_admission_fee: members[0].apply_admission_fee === undefined ? 1 : Number(members[0].apply_admission_fee)
+      }
+    });
   } catch (err) {
     console.error('Get Member Payments Error:', err);
     res.status(500).json({ message: 'Server error retrieving member payments' });
@@ -474,6 +520,7 @@ exports.createPayment = async (req, res) => {
     member_id,
     plan_slug,
     plan_name,
+    admission_fee = 0,
     amount_due,
     amount_paid,
     payment_method = 'cash',
@@ -492,7 +539,16 @@ exports.createPayment = async (req, res) => {
 
   const dueNum = Number(amount_due);
   const paidNum = Number(amount_paid);
-  if (Number.isNaN(dueNum) || dueNum < 0 || Number.isNaN(paidNum) || paidNum < 0) {
+  const admissionNum =
+    admission_fee === '' || admission_fee === null || admission_fee === undefined ? 0 : Number(admission_fee);
+  if (
+    Number.isNaN(dueNum) ||
+    dueNum < 0 ||
+    Number.isNaN(paidNum) ||
+    paidNum < 0 ||
+    Number.isNaN(admissionNum) ||
+    admissionNum < 0
+  ) {
     return res.status(400).json({ message: 'Amounts must be valid non-negative numbers' });
   }
 
@@ -514,15 +570,16 @@ exports.createPayment = async (req, res) => {
     const [result] = await connection.query(
       `INSERT INTO payments (
          receipt_no, member_id, plan_slug, plan_name,
-         amount_due, amount_paid, balance_due, payment_status,
+         admission_fee, amount_due, amount_paid, balance_due, payment_status,
          payment_method, payment_date, due_date,
          period_start, period_end, reference_no, notes, recorded_by
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         receiptNo,
         member_id,
         plan_slug || member.membership_type,
         plan_name,
+        admissionNum,
         dueNum,
         paidNum,
         balance,
@@ -663,6 +720,7 @@ exports.updatePayment = async (req, res) => {
   const paymentId = req.params.id;
   const {
     plan_name,
+    admission_fee,
     amount_due,
     amount_paid,
     payment_method,
@@ -680,18 +738,23 @@ exports.updatePayment = async (req, res) => {
       return res.status(404).json({ message: 'Payment record not found' });
     }
     const existing = rows[0];
+    const admNum =
+      admission_fee !== undefined
+        ? Number(admission_fee || 0)
+        : Number(existing.admission_fee || 0);
     const dueNum = amount_due !== undefined ? Number(amount_due) : Number(existing.amount_due);
     const paidNum = amount_paid !== undefined ? Number(amount_paid) : Number(existing.amount_paid);
     const { balance, status } = computePaymentStatus(dueNum, paidNum);
 
     await db.query(
       `UPDATE payments
-       SET plan_name = ?, amount_due = ?, amount_paid = ?, balance_due = ?, payment_status = ?,
+       SET plan_name = ?, admission_fee = ?, amount_due = ?, amount_paid = ?, balance_due = ?, payment_status = ?,
            payment_method = ?, payment_date = ?, due_date = ?, period_start = ?, period_end = ?,
            reference_no = ?, notes = ?, recorded_by = ?
        WHERE id = ?`,
       [
         plan_name || existing.plan_name,
+        admNum,
         dueNum,
         paidNum,
         balance,
@@ -820,7 +883,7 @@ exports.exportPaymentsCsv = async (req, res) => {
 
     const headers = [
       'Receipt No', 'Date', 'Login ID', 'Member Name', 'Phone', 'Plan',
-      'Amount Due', 'Amount Paid', 'Balance Due', 'Status', 'Method',
+      'Admission Fee', 'Amount Due', 'Amount Paid', 'Balance Due', 'Status', 'Method',
       'Period Start', 'Period End', 'Reference No', 'Recorded By', 'Notes'
     ];
     const lines = [headers.join(',')];
@@ -832,6 +895,7 @@ exports.exportPaymentsCsv = async (req, res) => {
         escapeCsv(r.full_name),
         escapeCsv(r.phone),
         escapeCsv(r.plan_name),
+        escapeCsv(r.admission_fee || 0),
         escapeCsv(r.amount_due),
         escapeCsv(r.amount_paid),
         escapeCsv(r.balance_due),

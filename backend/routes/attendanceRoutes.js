@@ -27,6 +27,8 @@ router.post('/biometric/devices/:id/regenerate-key', requireRole('owner'), biome
 router.delete('/biometric/devices/:id', requireRole('owner'), biometricController.deleteBiometricDevice);
 
 router.get('/biometric/logs', biometricController.getBiometricLogs);
+router.get('/biometric/commands', biometricController.getBiometricCommands);
+router.post('/biometric/push-member/:memberId', biometricController.pushMemberToDevice);
 router.post('/biometric/simulate', biometricController.simulateBiometricPunch);
 router.post('/biometric/import', biometricController.importBiometricLogs);
 

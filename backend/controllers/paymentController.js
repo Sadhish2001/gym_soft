@@ -1,6 +1,7 @@
 const db = require('../config/db');
 const { buildReceiptPdfBuffer } = require('../utils/pdfGenerator');
 const { sendPaymentReceiptPdf, getSettings } = require('../services/whatsappService');
+const { unrestrictUserNow } = require('../services/zkDeviceService');
 
 const toDateStr = (d) => {
   const date = new Date(d);
@@ -604,6 +605,15 @@ exports.createPayment = async (req, res) => {
     }
 
     await connection.commit();
+
+    // If renewing a previously restricted member, automatically restore their fingerprint on the biometric machine!
+    if (renew_membership && period_end && member.biometric_id && member.access_restricted) {
+      unrestrictUserNow({
+        member_id: member.id,
+        biometric_id: member.biometric_id,
+        full_name: member.full_name
+      }).catch((err) => console.error('Biometric auto-restore on renewal error:', err.message));
+    }
 
     const [[created]] = await db.query(
       `SELECT p.*, m.full_name, m.phone, m.email, COALESCE(m.member_code, u.username) AS login_id, ur.username AS recorded_by_name

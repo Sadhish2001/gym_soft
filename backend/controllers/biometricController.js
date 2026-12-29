@@ -1,5 +1,8 @@
 const crypto = require('crypto');
 const db = require('../config/db');
+const { queueUserUpsert, getRecentCommands } = require('../services/admsCommandService');
+const { pushUserNow, restrictUserNow } = require('../services/zkDeviceService');
+const { evaluateAccess } = require('../utils/accessControl');
 
 const DUPLICATE_WINDOW_MINUTES = 2;
 
@@ -104,19 +107,25 @@ const processBiometricPunch = async ({
     };
   }
 
-  // Check membership expiry against punch date
-  const expiryStr = member.expiry_date ? toMysqlDateTime(member.expiry_date).slice(0, 10) : '';
-  if (expiryStr && expiryStr < punchDate) {
-    await db.query("UPDATE members SET status = 'expired' WHERE id = ? AND status = 'active'", [member.id]);
-    const msg = `Membership expired on ${expiryStr}`;
+  // Check membership expiry with 5-day grace period against punch date
+  const access = evaluateAccess(member.expiry_date, punchDate);
+  if (access.state !== 'active' && member.status === 'active') {
+    await db.query("UPDATE members SET status = 'expired' WHERE id = ?", [member.id]);
+  }
+
+  if (!access.allowed) {
+    const msg = access.message;
     await db.query(
       `INSERT INTO biometric_logs (device_id, biometric_id, member_id, punch_time, punch_type, status, message, raw_payload)
        VALUES (?, ?, ?, ?, ?, 'expired', ?, ?)`,
       [device_id, bioStr, member.id, dtStr, normalizedType, msg, raw_payload ? JSON.stringify(raw_payload).slice(0, 1000) : null]
     );
+    // Always enforce removal on the physical machine (catches fingerprints newly enrolled while already restricted)
+    restrictUserNow({ member_id: member.id, biometric_id: bioStr, full_name: member.full_name }).catch(() => {});
     return {
       ok: false,
       status: 'expired',
+      restricted: true,
       member_id: member.id,
       full_name: member.full_name,
       biometric_id: bioStr,
@@ -125,23 +134,7 @@ const processBiometricPunch = async ({
     };
   }
 
-  if (member.status !== 'active') {
-    const msg = `Member status is ${member.status}`;
-    await db.query(
-      `INSERT INTO biometric_logs (device_id, biometric_id, member_id, punch_time, punch_type, status, message, raw_payload)
-       VALUES (?, ?, ?, ?, ?, 'expired', ?, ?)`,
-      [device_id, bioStr, member.id, dtStr, normalizedType, msg, raw_payload ? JSON.stringify(raw_payload).slice(0, 1000) : null]
-    );
-    return {
-      ok: false,
-      status: 'expired',
-      member_id: member.id,
-      full_name: member.full_name,
-      biometric_id: bioStr,
-      punch_time: dtStr,
-      message: msg
-    };
-  }
+  const graceNote = access.state === 'grace' ? ` [${access.message}]` : '';
 
   // Inspect latest open check-in
   const [openRows] = await db.query(
@@ -203,10 +196,10 @@ const processBiometricPunch = async ({
 
   await db.query(
     'INSERT INTO checkins (member_id, check_in_time, source, device_id, notes) VALUES (?, ?, ?, ?, ?)',
-    [member.id, dtStr, source, device_id, source === 'import' ? 'Imported biometric log' : `Biometric scan (${device_id})`]
+    [member.id, dtStr, source, device_id, source === 'import' ? 'Imported biometric log' : `Biometric scan (${device_id})${graceNote}`]
   );
 
-  const msg = `${member.full_name} auto checked-in`;
+  const msg = `${member.full_name} auto checked-in${graceNote}`;
   await db.query(
     `INSERT INTO biometric_logs (device_id, biometric_id, member_id, punch_time, punch_type, status, message, raw_payload)
      VALUES (?, ?, ?, ?, ?, 'checked_in', ?, ?)`,
@@ -216,6 +209,8 @@ const processBiometricPunch = async ({
   return {
     ok: true,
     status: 'checked_in',
+    grace_period: access.state === 'grace',
+    grace_days_left: access.state === 'grace' ? access.graceDaysLeft : null,
     member_id: member.id,
     full_name: member.full_name,
     biometric_id: bioStr,
@@ -439,6 +434,93 @@ exports.deleteBiometricDevice = async (req, res) => {
   } catch (err) {
     console.error('Delete Device Error:', err);
     res.status(500).json({ message: 'Server error deleting device' });
+  }
+};
+
+// Export core punch engine for ADMS (/iclock) push protocol reuse
+exports.processBiometricPunch = processBiometricPunch;
+
+// @route   GET /api/attendance/biometric/commands
+// @desc    Get recent ADMS device command queue status (pending/sent/executed/failed)
+// @access  Private (Owner/Manager)
+exports.getBiometricCommands = async (req, res) => {
+  try {
+    const commands = await getRecentCommands(req.query.limit);
+    res.json(commands);
+  } catch (err) {
+    console.error('Get Biometric Commands Error:', err);
+    res.status(500).json({ message: 'Server error retrieving biometric commands' });
+  }
+};
+
+// @route   POST /api/attendance/biometric/push-member/:memberId
+// @desc    Queue an existing member to be added/updated on the biometric machine via ADMS
+// @access  Private (Owner/Manager)
+exports.pushMemberToDevice = async (req, res) => {
+  const memberId = req.params.memberId;
+  const requestedBioId = req.body?.biometric_id ? String(req.body.biometric_id).trim() : null;
+  const serialNumber = req.body?.serial_number ? String(req.body.serial_number).trim() : null;
+
+  try {
+    const [[member]] = await db.query('SELECT * FROM members WHERE id = ?', [memberId]);
+    if (!member) {
+      return res.status(404).json({ message: 'Member not found' });
+    }
+
+    const bioId = requestedBioId || (member.biometric_id ? String(member.biometric_id).trim() : null);
+    if (!bioId) {
+      return res.status(400).json({
+        message: 'Member does not have a Biometric ID yet. Provide biometric_id in request body or edit the member.'
+      });
+    }
+
+    // If a new biometric_id was passed, verify uniqueness and save it on the member
+    if (requestedBioId && requestedBioId !== member.biometric_id) {
+      const [dup] = await db.query(
+        'SELECT id, full_name FROM members WHERE biometric_id = ? AND id != ?',
+        [requestedBioId, member.id]
+      );
+      if (dup.length > 0) {
+        return res.status(400).json({
+          message: `Biometric ID "${requestedBioId}" is already assigned to ${dup[0].full_name}`
+        });
+      }
+      await db.query('UPDATE members SET biometric_id = ? WHERE id = ?', [requestedBioId, member.id]);
+    }
+
+    // Push immediately over TCP 4370; fall back to ADMS queue only if unreachable
+    const direct = await pushUserNow({
+      biometric_id: bioId,
+      full_name: member.full_name,
+      serial_number: serialNumber
+    });
+
+    if (direct.ok) {
+      return res.json({
+        message: `Added "${member.full_name}" (PIN: ${bioId}) directly to the biometric machine`,
+        member_id: member.id,
+        biometric_id: bioId,
+        direct
+      });
+    }
+
+    const queued = await queueUserUpsert({
+      member_id: member.id,
+      biometric_id: bioId,
+      full_name: member.full_name,
+      serial_number: serialNumber
+    });
+
+    res.json({
+      message: `Device not directly reachable via TCP; queued "${member.full_name}" (PIN: ${bioId}) for ADMS sync`,
+      member_id: member.id,
+      biometric_id: bioId,
+      direct,
+      queued
+    });
+  } catch (err) {
+    console.error('Push Member To Device Error:', err);
+    res.status(500).json({ message: 'Server error queueing member for biometric device' });
   }
 };
 

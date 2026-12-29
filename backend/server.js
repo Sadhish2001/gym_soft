@@ -5,6 +5,8 @@ require('dotenv').config();
 const initSchema = require('./config/initSchema');
 const { startReminderScheduler } = require('./services/reminderScheduler');
 const { autoRestoreSession } = require('./services/whatsappSession');
+const { startAutoPoll } = require('./services/zkDeviceService');
+const { processBiometricPunch } = require('./controllers/biometricController');
 
 const app = express();
 
@@ -19,8 +21,10 @@ const userRoutes = require('./routes/userRoutes');
 const attendanceRoutes = require('./routes/attendanceRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const whatsappRoutes = require('./routes/whatsappRoutes');
+const iclockRoutes = require('./routes/iclockRoutes');
 
 // Mount Routes
+app.use('/iclock', iclockRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/members', memberRoutes);
 app.use('/api/users', userRoutes);
@@ -46,9 +50,10 @@ app.use((err, req, res, next) => {
 
 // Start Server & verify schema modules
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, async () => {
+app.listen(PORT, '0.0.0.0', async () => {
   console.log(`🚀 Server is running on port ${PORT}`);
   await initSchema();
   startReminderScheduler();
   autoRestoreSession().catch((err) => console.error('WhatsApp auto-restore error:', err.message));
+  startAutoPoll(processBiometricPunch);
 });

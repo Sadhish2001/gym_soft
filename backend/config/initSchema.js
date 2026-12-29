@@ -73,6 +73,12 @@ const initSchema = async () => {
         serial_number VARCHAR(80) NOT NULL UNIQUE,
         api_key VARCHAR(100) NOT NULL UNIQUE,
         location VARCHAR(120) DEFAULT NULL,
+        ip_address VARCHAR(45) DEFAULT NULL,
+        subnet_mask VARCHAR(45) DEFAULT '255.255.255.0',
+        gateway VARCHAR(45) DEFAULT NULL,
+        tcp_port INT NOT NULL DEFAULT 4370,
+        protocol ENUM('zkteco_tcp', 'adms', 'webhook') NOT NULL DEFAULT 'zkteco_tcp',
+        auto_sync TINYINT(1) NOT NULL DEFAULT 1,
         is_active TINYINT(1) NOT NULL DEFAULT 1,
         last_sync_at TIMESTAMP NULL DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -91,6 +97,40 @@ const initSchema = async () => {
         message VARCHAR(255) DEFAULT NULL,
         raw_payload TEXT DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE SET NULL
+      )
+    `);
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS biometric_commands (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        device_id VARCHAR(80) NOT NULL,
+        command_type VARCHAR(40) NOT NULL DEFAULT 'USER_UPDATE',
+        command_text TEXT NOT NULL,
+        member_id INT DEFAULT NULL,
+        biometric_id VARCHAR(50) DEFAULT NULL,
+        status ENUM('pending', 'sent', 'executed', 'failed') NOT NULL DEFAULT 'pending',
+        return_code VARCHAR(50) DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        sent_at TIMESTAMP NULL DEFAULT NULL,
+        completed_at TIMESTAMP NULL DEFAULT NULL,
+        INDEX idx_bio_cmd_device_status (device_id, status),
+        FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE SET NULL
+      )
+    `);
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS biometric_templates (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        member_id INT DEFAULT NULL,
+        biometric_id VARCHAR(50) NOT NULL,
+        finger_id TINYINT NOT NULL,
+        template_size INT NOT NULL,
+        template_data LONGBLOB NOT NULL,
+        device_id VARCHAR(80) DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_bio_finger (biometric_id, finger_id),
         FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE SET NULL
       )
     `);
@@ -180,10 +220,11 @@ const initSchema = async () => {
       // Ignore if members table doesn't exist yet
     }
 
-    // Add member_code, biometric_id, and apply_admission_fee to members
+    // Add member_code, biometric_id, apply_admission_fee, and access_restricted to members
     await addColumnIfMissing('members', 'member_code', 'VARCHAR(30) UNIQUE DEFAULT NULL');
     await addColumnIfMissing('members', 'biometric_id', 'VARCHAR(50) UNIQUE DEFAULT NULL');
     await addColumnIfMissing('members', 'apply_admission_fee', 'TINYINT(1) NOT NULL DEFAULT 1');
+    await addColumnIfMissing('members', 'access_restricted', 'TINYINT(1) NOT NULL DEFAULT 0');
 
     // Migrate any NULL or legacy member codes (e.g. MEM1002) to A0001..Z9999 (members table only)
     const [allMembers] = await db.query('SELECT id, member_code FROM members ORDER BY id ASC');
@@ -273,13 +314,44 @@ const initSchema = async () => {
       ON DUPLICATE KEY UPDATE slug = slug
     `);
 
-    // Seed a default biometric device if none exist
-    const [[devCount]] = await db.query('SELECT COUNT(*) AS cnt FROM biometric_devices');
-    if (devCount.cnt === 0) {
+    // Safely add TCP network columns to existing biometric_devices table
+    await addColumnIfMissing('biometric_devices', 'ip_address', 'VARCHAR(45) DEFAULT NULL');
+    await addColumnIfMissing('biometric_devices', 'subnet_mask', "VARCHAR(45) DEFAULT '255.255.255.0'");
+    await addColumnIfMissing('biometric_devices', 'gateway', 'VARCHAR(45) DEFAULT NULL');
+    await addColumnIfMissing('biometric_devices', 'tcp_port', 'INT NOT NULL DEFAULT 4370');
+    await addColumnIfMissing('biometric_devices', 'protocol', "ENUM('zkteco_tcp', 'adms', 'webhook') NOT NULL DEFAULT 'zkteco_tcp'");
+    await addColumnIfMissing('biometric_devices', 'auto_sync', 'TINYINT(1) NOT NULL DEFAULT 1');
+
+    // Keep legacy webhook-only row marked webhook
+    await db.query(
+      "UPDATE biometric_devices SET protocol = 'webhook', auto_sync = 0 WHERE serial_number = 'DEV-MAIN-001' AND (ip_address IS NULL OR ip_address = '')"
+    );
+
+    // Ensure the live ZKTeco/eSSL x 2008 device (NFZ8263100751) has its TCP config
+    const defaultSn = process.env.BIOMETRIC_SN || 'NFZ8263100751';
+    const defaultIp = process.env.BIOMETRIC_IP || '192.168.31.124';
+    const defaultSubnet = process.env.BIOMETRIC_SUBNET || '255.255.255.0';
+    const defaultGateway = process.env.BIOMETRIC_GATEWAY || '192.168.31.1';
+    const defaultPort = parseInt(process.env.BIOMETRIC_PORT, 10) || 4370;
+
+    const [existingSn] = await db.query(
+      'SELECT id, ip_address FROM biometric_devices WHERE serial_number = ? LIMIT 1',
+      [defaultSn]
+    );
+    if (existingSn.length === 0) {
       const apiKey = `bio_${crypto.randomBytes(16).toString('hex')}`;
       await db.query(
-        'INSERT INTO biometric_devices (device_name, serial_number, api_key, location, is_active) VALUES (?, ?, ?, ?, 1)',
-        ['Main Entrance Biometric', 'DEV-MAIN-001', apiKey, 'Front Desk / Entrance']
+        `INSERT INTO biometric_devices
+           (device_name, serial_number, api_key, location, ip_address, subnet_mask, gateway, tcp_port, protocol, auto_sync, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'zkteco_tcp', 1, 1)`,
+        ['Main Entrance Biometric', defaultSn, apiKey, 'Front Desk / Entrance', defaultIp, defaultSubnet, defaultGateway, defaultPort]
+      );
+    } else if (!existingSn[0].ip_address) {
+      await db.query(
+        `UPDATE biometric_devices
+         SET ip_address = ?, subnet_mask = ?, gateway = ?, tcp_port = ?, protocol = 'zkteco_tcp', auto_sync = 1
+         WHERE id = ?`,
+        [defaultIp, defaultSubnet, defaultGateway, defaultPort, existingSn[0].id]
       );
     }
 

@@ -1,4 +1,6 @@
 const db = require('../config/db');
+const { evaluateAccess } = require('../utils/accessControl');
+const { restrictUserNow } = require('../services/zkDeviceService');
 
 const toDateStr = (d) => {
   const date = new Date(d);
@@ -341,16 +343,17 @@ exports.quickCheckIn = async (req, res) => {
     }
 
     const member = members[0];
-    const todayStr = toDateStr(new Date());
-    const expiryStr = member.expiry_date ? toDateStr(member.expiry_date) : '';
+    const access = evaluateAccess(member.expiry_date);
 
-    if (expiryStr && expiryStr < todayStr) {
+    if (access.state !== 'active' && member.status === 'active') {
       await db.query("UPDATE members SET status = 'expired' WHERE id = ?", [member.id]);
-      return res.status(400).json({ message: `Cannot check in ${member.full_name}. Membership expired on ${expiryStr}.` });
     }
 
-    if (member.status !== 'active') {
-      return res.status(400).json({ message: `Cannot check in ${member.full_name}. Status is currently: ${member.status}.` });
+    if (!access.allowed) {
+      if (member.biometric_id && !member.access_restricted) {
+        restrictUserNow({ member_id: member.id, biometric_id: member.biometric_id }).catch(() => {});
+      }
+      return res.status(400).json({ message: `${member.full_name}: ${access.message}`, restricted: true });
     }
 
     const [activeCheckins] = await db.query(
@@ -361,13 +364,21 @@ exports.quickCheckIn = async (req, res) => {
       return res.status(400).json({ message: `${member.full_name} is already checked in.` });
     }
 
+    const combinedNotes = access.state === 'grace'
+      ? [notes, `[${access.message}]`].filter(Boolean).join(' ')
+      : (notes || null);
+
     const [result] = await db.query(
       'INSERT INTO checkins (member_id, notes, recorded_by) VALUES (?, ?, ?)',
-      [member.id, notes || null, req.user.id]
+      [member.id, combinedNotes, req.user.id]
     );
 
     res.status(201).json({
-      message: `${member.full_name} checked in successfully`,
+      message: access.state === 'grace'
+        ? `${member.full_name} checked in (Grace Period: ${access.graceDaysLeft} day(s) left)`
+        : `${member.full_name} checked in successfully`,
+      grace_period: access.state === 'grace',
+      warning: access.state === 'grace' ? access.message : null,
       checkin_id: result.insertId,
       member_id: member.id,
       full_name: member.full_name,

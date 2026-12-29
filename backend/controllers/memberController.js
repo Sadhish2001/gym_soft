@@ -1,6 +1,9 @@
 const db = require('../config/db');
 const bcrypt = require('bcryptjs');
 const { getNextMemberCode } = require('../utils/memberCode');
+const { queueUserUpsert, queueUserDelete } = require('../services/admsCommandService');
+const { pushUserNow, deleteUserNow, restrictUserNow, unrestrictUserNow } = require('../services/zkDeviceService');
+const { evaluateAccess } = require('../utils/accessControl');
 
 const autoUpdateExpiredMembers = async () => {
   try {
@@ -213,6 +216,32 @@ exports.createMember = async (req, res) => {
 
     await connection.commit();
 
+    // Immediately push newly registered member to the biometric machine via TCP 4370 (fall back to ADMS queue only if unreachable)
+    let biometric_sync = null;
+    if (cleanBiometricId) {
+      try {
+        const access = evaluateAccess(expiry_date);
+        biometric_sync = await pushUserNow({
+          biometric_id: cleanBiometricId,
+          full_name,
+          restricted: !access.allowed
+        });
+        if (!biometric_sync.ok) {
+          biometric_sync.fallback_queued = await queueUserUpsert({
+            member_id: memberResult.insertId,
+            biometric_id: cleanBiometricId,
+            full_name
+          });
+        }
+        // If registered with an expiry date already > 5 days past, mark restricted right away (fingerprint stays intact!)
+        if (!access.allowed) {
+          await db.query('UPDATE members SET access_restricted = 1 WHERE id = ?', [memberResult.insertId]);
+        }
+      } catch (syncErr) {
+        console.error('Biometric direct push error on createMember:', syncErr.message);
+      }
+    }
+
     res.status(201).json({
       id: memberResult.insertId,
       member_code: memberCode,
@@ -225,7 +254,8 @@ exports.createMember = async (req, res) => {
       join_date,
       expiry_date,
       membership_type,
-      apply_admission_fee: applyAdmissionFlag
+      apply_admission_fee: applyAdmissionFlag,
+      biometric_sync
     });
 
   } catch (err) {
@@ -314,6 +344,44 @@ exports.updateMember = async (req, res) => {
 
     await connection.commit();
 
+    // Immediately sync member changes & 5-day grace access lock/unlock via TCP 4370
+    try {
+      const oldPin = member.biometric_id ? String(member.biometric_id).trim() : null;
+      if (oldPin && oldPin !== cleanBiometricId) {
+        const delRes = await deleteUserNow({ biometric_id: oldPin });
+        if (!delRes.ok) {
+          await queueUserDelete({ member_id: Number(memberId), biometric_id: oldPin });
+        }
+      }
+      if (cleanBiometricId) {
+        const access = evaluateAccess(expiry_date);
+        if (cleanBiometricId !== oldPin || full_name !== member.full_name) {
+          const upRes = await pushUserNow({
+            biometric_id: cleanBiometricId,
+            full_name
+          });
+          if (!upRes.ok) {
+            await queueUserUpsert({
+              member_id: Number(memberId),
+              biometric_id: cleanBiometricId,
+              full_name
+            });
+          }
+        }
+        if (!access.allowed && !member.access_restricted) {
+          await restrictUserNow({ member_id: Number(memberId), biometric_id: cleanBiometricId });
+        } else if (access.allowed && member.access_restricted) {
+          await unrestrictUserNow({
+            member_id: Number(memberId),
+            biometric_id: cleanBiometricId,
+            full_name
+          });
+        }
+      }
+    } catch (syncErr) {
+      console.error('Biometric sync error on updateMember:', syncErr.message);
+    }
+
     res.json({
       id: memberId,
       member_code: member.member_code,
@@ -377,6 +445,17 @@ exports.deleteMember = async (req, res) => {
 
     await connection.commit();
 
+    if (member.biometric_id) {
+      try {
+        const delRes = await deleteUserNow({ biometric_id: member.biometric_id });
+        if (!delRes.ok) {
+          await queueUserDelete({ member_id: null, biometric_id: member.biometric_id });
+        }
+      } catch (syncErr) {
+        console.error('Biometric delete error on deleteMember:', syncErr.message);
+      }
+    }
+
     res.json({ message: 'Member removed successfully', id: memberId });
   } catch (err) {
     await connection.rollback();
@@ -408,16 +487,16 @@ exports.checkInMember = async (req, res) => {
       return res.status(403).json({ message: 'Forbidden: You cannot log check-ins for other members' });
     }
 
-    if (member.status !== 'active') {
-      return res.status(400).json({ message: `Cannot check in. Member status is currently: ${member.status}` });
-    }
-
-    // Check if membership has expired (compare date-only so members expiring today can still check in)
-    const todayStr = toDateStr(new Date());
-    const expiryStr = member.expiry_date ? toDateStr(member.expiry_date) : '';
-    if (expiryStr && expiryStr < todayStr) {
+    // Check membership expiry with 5-day grace period
+    const access = evaluateAccess(member.expiry_date);
+    if (access.state !== 'active' && member.status === 'active') {
       await db.query("UPDATE members SET status = 'expired' WHERE id = ?", [memberId]);
-      return res.status(400).json({ message: 'Cannot check in. Membership has expired!' });
+    }
+    if (!access.allowed) {
+      if (member.biometric_id && !member.access_restricted) {
+        restrictUserNow({ member_id: Number(memberId), biometric_id: member.biometric_id }).catch(() => {});
+      }
+      return res.status(400).json({ message: access.message, restricted: true });
     }
 
     // Check if already checked in (active check-in exists where check_out_time is null)
@@ -430,8 +509,17 @@ exports.checkInMember = async (req, res) => {
     }
 
     // Log check-in
-    await db.query('INSERT INTO checkins (member_id, recorded_by) VALUES (?, ?)', [memberId, userId]);
-    res.json({ message: 'Check-in recorded successfully', memberId, check_in_time: new Date() });
+    const noteText = access.state === 'grace' ? `[${access.message}]` : null;
+    await db.query('INSERT INTO checkins (member_id, notes, recorded_by) VALUES (?, ?, ?)', [memberId, noteText, userId]);
+    res.json({
+      message: access.state === 'grace'
+        ? `Check-in recorded (Grace Period: ${access.graceDaysLeft} day(s) left before restriction)`
+        : 'Check-in recorded successfully',
+      grace_period: access.state === 'grace',
+      warning: access.state === 'grace' ? access.message : null,
+      memberId,
+      check_in_time: new Date()
+    });
   } catch (err) {
     console.error('Checkin Error:', err);
     res.status(500).json({ message: 'Server error recording check-in' });

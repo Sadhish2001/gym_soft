@@ -2,8 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   MessageCircle,
   Send,
-  Clock,
-  CheckCircle,
   AlertCircle,
   Settings,
   RefreshCw,
@@ -12,13 +10,29 @@ import {
   FileText,
   Copy,
   Smartphone,
-  QrCode
+  QrCode,
+  Unlink
 } from 'lucide-react';
+import waDeviceHero from '../../assets/whatsapp/wa-device.webp';
 import {
   formatDate,
   formatTime,
   formatDaysLeftLabel
 } from '../../utils/formatters';
+import styles from './WhatsAppModule.module.css';
+
+function formatScheduleParts(hhmm) {
+  if (!hhmm || !hhmm.includes(':')) return { time: hhmm || '12:00', meridiem: '' };
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  if (Number.isNaN(h)) return { time: hhmm, meridiem: '' };
+  const meridiem = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return {
+    time: `${String(h12).padStart(2, '0')}:${mStr}`,
+    meridiem
+  };
+}
 
 export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
   const [subTab, setSubTab] = useState('reminders'); // 'reminders' | 'logs' | 'settings'
@@ -313,6 +327,16 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
     }
   };
 
+  const handleCopyPairingCode = async () => {
+    if (!session.pairingCode) return;
+    try {
+      await navigator.clipboard.writeText(session.pairingCode);
+      notify('success', 'Pairing code copied!');
+    } catch {
+      notify('warning', `Pairing code: ${session.pairingCode}`);
+    }
+  };
+
   const { settingsSummary, stats, members } = expiringData;
   const providerLabel =
     settingsSummary.provider === 'qr_web'
@@ -323,649 +347,695 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
           ? 'Custom Webhook'
           : 'Manual / Queue';
 
+  const scheduleParts = formatScheduleParts(settingsSummary.reminder_send_time);
+
   return (
-    <div>
+    <div className={styles.waView}>
       {/* KPI Cards */}
-      <section className="stats-grid">
-        <div className="stat-card warning">
-          <div className="stat-info">
-            <h3>Expiring (≤ {settingsSummary.expiry_reminder_days} Days)</h3>
-            <div className="stat-value">{stats.expiringCount}</div>
-            <div className="stat-sub">Eligible for daily reminder</div>
+      <section className={styles.waStats}>
+        <button
+          type="button"
+          className={styles.stat}
+          style={{ '--tint': 'rgba(234, 179, 8, 0.22)' }}
+          onClick={() => setSubTab('reminders')}
+        >
+          <div className={styles.statBody}>
+            <span className={styles.statLabel}>Expiring (≤ {settingsSummary.expiry_reminder_days} Days)</span>
+            <div className={styles.statValue}>{stats.expiringCount}</div>
+            <span className={styles.statSub}>Eligible for daily reminder</span>
           </div>
-          <div className="stat-icon"><Bell size={22} /></div>
-        </div>
+          <div className={styles.sculpture} style={{ '--pos': '0% 0%' }} aria-hidden="true" />
+        </button>
 
-        <div className="stat-card active">
-          <div className="stat-info">
-            <h3>Auto-Sent Today</h3>
-            <div className="stat-value">{stats.sentToday}</div>
-            <div className="stat-sub">{stats.queuedToday} queued / manual</div>
+        <button
+          type="button"
+          className={styles.stat}
+          style={{ '--tint': 'rgba(34, 197, 94, 0.22)' }}
+          onClick={() => setSubTab('logs')}
+        >
+          <div className={styles.statBody}>
+            <span className={styles.statLabel}>Auto-Sent Today</span>
+            <div className={styles.statValue}>{stats.sentToday}</div>
+            <span className={styles.statSub}>{stats.queuedToday} queued / manual</span>
           </div>
-          <div className="stat-icon"><CheckCircle size={22} /></div>
-        </div>
+          <div className={styles.sculpture} style={{ '--pos': '100% 0%' }} aria-hidden="true" />
+        </button>
 
-        <div className="stat-card info">
-          <div className="stat-info">
-            <h3>Daily Schedule</h3>
-            <div className="stat-value">{settingsSummary.reminder_send_time}</div>
-            <div className="stat-sub">
-              {settingsSummary.auto_send_expiry ? 'Auto-scheduler ON' : 'Auto-scheduler OFF'}
+        <button
+          type="button"
+          className={styles.stat}
+          style={{ '--tint': 'rgba(56, 189, 248, 0.22)' }}
+          onClick={() => setSubTab('settings')}
+        >
+          <div className={styles.statBody}>
+            <span className={styles.statLabel}>Daily Schedule</span>
+            <div className={styles.statValue}>
+              {scheduleParts.time}
+              {scheduleParts.meridiem && <em>{scheduleParts.meridiem}</em>}
             </div>
+            <span className={styles.statSub}>
+              {settingsSummary.auto_send_expiry ? 'Auto-scheduler ON' : 'Auto-scheduler OFF'}
+            </span>
           </div>
-          <div className="stat-icon"><Clock size={22} /></div>
-        </div>
+          <div className={styles.sculpture} style={{ '--pos': '0% 100%' }} aria-hidden="true" />
+        </button>
 
-        <div className="stat-card danger">
-          <div className="stat-info">
-            <h3>Failed Today</h3>
-            <div className="stat-value">{stats.failedToday}</div>
-            <div className="stat-sub">Mode: {providerLabel}</div>
+        <button
+          type="button"
+          className={styles.stat}
+          style={{ '--tint': 'rgba(239, 68, 68, 0.22)' }}
+          onClick={() => setSubTab('logs')}
+        >
+          <div className={styles.statBody}>
+            <span className={styles.statLabel}>Failed Today</span>
+            <div className={styles.statValue}>{stats.failedToday}</div>
+            <span className={styles.statSub}>Mode: {providerLabel}</span>
           </div>
-          <div className="stat-icon"><AlertCircle size={22} /></div>
-        </div>
+          <div className={styles.sculpture} style={{ '--pos': '100% 100%' }} aria-hidden="true" />
+        </button>
       </section>
 
-      {/* Linked WhatsApp One-Time Login Card (Pairing Code OR QR Code) */}
-      <div className="panel-card" style={{ marginBottom: '20px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <div className="stat-icon" style={{
-              background: session.status === 'connected' ? 'var(--success-bg)' : 'var(--primary-light)',
-              color: session.status === 'connected' ? 'var(--success)' : 'var(--primary)'
-            }}>
-              <MessageCircle size={22} />
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>WhatsApp Linked Device (One-Time Login)</h3>
-                {session.status === 'connected' ? (
-                  <span className="badge badge-active">
-                    <span className="live-dot" /> Connected
-                  </span>
-                ) : session.status === 'pairing' ? (
-                  <span className="badge badge-expiring">Enter Code on Phone</span>
-                ) : session.status === 'qr' ? (
-                  <span className="badge badge-expiring">Waiting for QR Scan</span>
-                ) : session.status === 'connecting' ? (
-                  <span className="badge badge-info">Connecting...</span>
-                ) : (
-                  <span className="badge badge-expired">Not Connected</span>
-                )}
+      {/* Hero Linked WhatsApp Device Card */}
+      <section className={styles.waDevice}>
+        <div className={styles.waConnect}>
+          <div className={styles.waTopRow}>
+            <div className={styles.waTitle}>
+              <div className={styles.waTitleBadge}>
+                <MessageCircle size={20} />
               </div>
-              <p style={{ fontSize: '0.83rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                {session.status === 'connected'
-                  ? `Logged in as ${session.connectedName || 'WhatsApp'} (${session.connectedPhone || 'linked'}). Messages & PDF receipts send automatically in the background.`
-                  : 'Link once using either your 10-digit WhatsApp Phone Number (fastest) or QR Code. No browser popups ever.'}
-              </p>
-              {session.lastError && session.status !== 'connected' && (
-                <div style={{ fontSize: '0.78rem', color: 'var(--danger)', marginTop: '4px' }}>
-                  {session.lastError}
-                </div>
-              )}
+              <div>
+                <h3>WhatsApp Linked Device (One-Time Login)</h3>
+                <p>
+                  {session.status === 'connected'
+                    ? `Logged in as ${session.connectedName || 'WhatsApp'} (${session.connectedPhone || 'linked'}). Messages & PDF receipts send automatically in the background.`
+                    : 'Link once using either your 10-digit WhatsApp Phone Number (fastest) or QR Code. No browser popups ever.'}
+                </p>
+              </div>
             </div>
+
+            <span
+              className={`${styles.waStatusPill} ${
+                session.status === 'connected'
+                  ? styles.waStatusConnected
+                  : session.status === 'pairing' || session.status === 'qr' || session.status === 'connecting'
+                    ? styles.waStatusConnecting
+                    : ''
+              }`}
+            >
+              <span className={styles.waStatusDot} />
+              {session.status === 'connected'
+                ? 'Connected'
+                : session.status === 'pairing'
+                  ? 'Enter Code on Phone'
+                  : session.status === 'qr'
+                    ? 'Waiting for QR Scan'
+                    : session.status === 'connecting'
+                      ? 'Connecting...'
+                      : 'Not Connected'}
+            </span>
           </div>
 
-          {session.status === 'connected' && userRole === 'owner' && (
-            <button type="button" onClick={handleDisconnectQr} className="btn btn-soft-danger btn-sm">
-              Unlink WhatsApp
-            </button>
+          {session.lastError && (
+            <div className={styles.waErrorNote}>
+              {session.lastError}
+            </div>
+          )}
+
+          {session.status === 'connected' ? (
+            <div className={styles.waConnectedCard}>
+              <div className={styles.waConnectedMeta}>
+                <strong>{session.connectedName || 'UniversalFitness Studio WhatsApp'}</strong>
+                <span>{session.connectedPhone || 'Linked & Ready for Auto-Send'}</span>
+              </div>
+              <div className={styles.waTools}>
+                <button
+                  type="button"
+                  className={styles.waGhostBtn}
+                  onClick={fetchSessionStatus}
+                >
+                  <RefreshCw size={14} /> Refresh Status
+                </button>
+                {userRole === 'owner' && (
+                  <button
+                    type="button"
+                    className={styles.waDangerBtn}
+                    onClick={handleDisconnectQr}
+                  >
+                    <Unlink size={14} /> Unlink Device
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className={styles.waModes}>
+                <button
+                  type="button"
+                  className={`${styles.waModeBtn} ${linkMethod === 'code' ? styles.waModeBtnActive : ''}`}
+                  onClick={() => setLinkMethod('code')}
+                >
+                  <Smartphone size={14} /> Link with Phone Number
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.waModeBtn} ${linkMethod === 'qr' ? styles.waModeBtnActive : ''}`}
+                  onClick={() => setLinkMethod('qr')}
+                >
+                  <QrCode size={14} /> Scan QR Code
+                </button>
+              </div>
+
+              {linkMethod === 'code' ? (
+                <>
+                  <form className={styles.waPhoneRow} onSubmit={handleRequestPairCode}>
+                    <div className={styles.waPhone}>
+                      <span className={styles.waPhonePrefix}>+{settings.default_country_code || '91'}</span>
+                      <input
+                        type="tel"
+                        placeholder="Enter 10-digit WhatsApp number"
+                        value={pairPhone}
+                        onChange={(e) => setPairPhone(e.target.value)}
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className={styles.waMint}
+                      disabled={requestingCode || !pairPhone.trim()}
+                    >
+                      <Smartphone size={15} />
+                      {requestingCode ? 'Requesting...' : 'Get Pairing Code'}
+                    </button>
+                  </form>
+
+                  {session.pairingCode && (
+                    <div className={styles.waPair}>
+                      <span className={styles.pin}>{session.pairingCode}</span>
+                      <button
+                        type="button"
+                        className={styles.waGhostBtn}
+                        onClick={handleCopyPairingCode}
+                      >
+                        <Copy size={14} /> Copy Code
+                      </button>
+                      <div className={styles.waPairSteps}>
+                        1. Open WhatsApp on {session.pairingPhone || 'your phone'}<br />
+                        2. Go to <strong>Linked Devices → Link a Device → Link with phone number instead</strong><br />
+                        3. Enter the 8-character code above.
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className={styles.waQrBox}>
+                  {session.qrDataUrl ? (
+                    <div className={styles.waQrFrame}>
+                      <img src={session.qrDataUrl} alt="WhatsApp Link QR Code" />
+                    </div>
+                  ) : null}
+                  <div className={styles.waPairSteps}>
+                    <p style={{ margin: '0 0 10px' }}>
+                      {session.qrDataUrl
+                        ? 'Open WhatsApp → Linked Devices → Link a Device and scan this QR code.'
+                        : 'Generate a fresh QR code to link your gym WhatsApp account.'}
+                    </p>
+                    <div className={styles.waTools}>
+                      <button
+                        type="button"
+                        className={styles.waMint}
+                        disabled={connectingQr}
+                        onClick={() => handleConnectQr(false)}
+                      >
+                        <QrCode size={15} />
+                        {connectingQr ? 'Generating...' : session.qrDataUrl ? 'Refresh QR Code' : 'Generate QR Code'}
+                      </button>
+                      {session.qrDataUrl && (
+                        <button
+                          type="button"
+                          className={styles.waGhostBtn}
+                          disabled={connectingQr}
+                          onClick={() => handleConnectQr(true)}
+                        >
+                          <RefreshCw size={14} /> Reset Session
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
 
-        {session.status !== 'connected' && (
-          <div style={{ marginTop: '16px', borderTop: '1px solid var(--glass-border)', paddingTop: '16px' }}>
-            <div className="subtabs-bar" style={{ marginBottom: '14px' }}>
-              <button
-                type="button"
-                className={`subtab-btn ${linkMethod === 'code' ? 'active' : ''}`}
-                onClick={() => setLinkMethod('code')}
-              >
-                <Smartphone size={14} /> Link with Phone Number (Recommended)
-              </button>
-              <button
-                type="button"
-                className={`subtab-btn ${linkMethod === 'qr' ? 'active' : ''}`}
-                onClick={() => setLinkMethod('qr')}
-              >
-                <QrCode size={14} /> Scan QR Code
-              </button>
-            </div>
+        <div className={styles.waHero} aria-hidden="true">
+          <img src={waDeviceHero} alt="" />
+        </div>
+      </section>
 
-            {linkMethod === 'code' ? (
-              <div style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '16px' }}>
-                <form onSubmit={handleRequestPairCode} className="toolbar-row" style={{ marginBottom: session.pairingCode ? '16px' : 0 }}>
-                  <input
-                    type="tel"
-                    required
-                    value={pairPhone}
-                    onChange={(e) => setPairPhone(e.target.value)}
-                    placeholder="Enter your WhatsApp mobile number (e.g. 9876543210)"
-                    style={{ flex: 1, minWidth: '240px' }}
-                  />
-                  <button type="submit" disabled={requestingCode} className="btn btn-success btn-sm">
-                    <Smartphone size={15} /> {requestingCode ? 'Generating...' : 'Get 8-Digit Code'}
-                  </button>
-                  <button type="button" onClick={() => handleConnectQr(true)} className="btn btn-secondary btn-sm">
-                    <RefreshCw size={14} /> Reset
-                  </button>
-                </form>
-
-                {session.pairingCode && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-                    <div style={{
-                      background: 'var(--bg-secondary)',
-                      border: '2px solid var(--primary)',
-                      borderRadius: '10px',
-                      padding: '12px 22px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '12px'
-                    }}>
-                      <span style={{ fontFamily: 'monospace', fontSize: '1.75rem', fontWeight: 800, letterSpacing: '0.15em', color: 'var(--primary)' }}>
-                        {session.pairingCode}
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-icon"
-                        title="Copy Pairing Code"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(session.pairingCode.replace('-', ''));
-                          notify('success', 'Pairing code copied');
-                        }}
-                      >
-                        <Copy size={16} />
-                      </button>
-                    </div>
-                    <ol style={{ paddingLeft: '18px', fontSize: '0.84rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                      <li>Open <strong>WhatsApp</strong> on phone <strong>{session.pairingPhone}</strong>.</li>
-                      <li>Go to <strong>Menu (⋮) / Settings → Linked Devices → Link a Device</strong>.</li>
-                      <li>Tap <strong>&ldquo;Link with phone number instead&rdquo;</strong> at the bottom.</li>
-                      <li>Type <strong>{session.pairingCode}</strong> — it connects in seconds!</li>
-                    </ol>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '16px' }}>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: session.qrDataUrl ? '14px' : 0 }}>
-                  <button type="button" onClick={() => handleConnectQr(true)} disabled={connectingQr} className="btn btn-success btn-sm">
-                    <QrCode size={15} /> {connectingQr ? 'Generating QR...' : session.qrDataUrl ? 'Generate Fresh QR' : 'Show QR Code'}
-                  </button>
-                  <button type="button" onClick={fetchSessionStatus} className="btn btn-secondary btn-sm">
-                    <RefreshCw size={14} /> Refresh Status
-                  </button>
-                </div>
-
-                {session.status === 'qr' && session.qrDataUrl && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '24px', flexWrap: 'wrap' }}>
-                    <div style={{ background: '#ffffff', padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: 'var(--shadow-sm)' }}>
-                      <img src={session.qrDataUrl} alt="WhatsApp Login QR Code" style={{ width: '210px', height: '210px', display: 'block' }} />
-                    </div>
-                    <ol style={{ paddingLeft: '18px', fontSize: '0.86rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <li>Open <strong>WhatsApp</strong> on your phone.</li>
-                      <li>Tap <strong>Menu (⋮) / Settings → Linked Devices → Link a Device</strong>.</li>
-                      <li>Point your phone camera at this QR code.</li>
-                      <li>Wait 2–3 seconds — status flips to <strong>Connected</strong> automatically!</li>
-                    </ol>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Sub-tabs */}
-      <div className="subtabs-bar">
+      {/* Segmented Sub-Tabs */}
+      <div className={styles.waTabs}>
         <button
           type="button"
-          className={`subtab-btn ${subTab === 'reminders' ? 'active' : ''}`}
+          className={`${styles.waTabBtn} ${subTab === 'reminders' ? styles.waTabBtnActive : ''}`}
           onClick={() => setSubTab('reminders')}
         >
-          <Bell size={15} /> Expiry Reminders ({members.length})
+          <Bell size={15} /> Expiry Reminders
+          <span className={styles.waTabCount}>{members.length}</span>
         </button>
         <button
           type="button"
-          className={`subtab-btn ${subTab === 'logs' ? 'active' : ''}`}
+          className={`${styles.waTabBtn} ${subTab === 'logs' ? styles.waTabBtnActive : ''}`}
           onClick={() => setSubTab('logs')}
         >
           <FileText size={15} /> Message &amp; PDF Logs
         </button>
         <button
           type="button"
-          className={`subtab-btn ${subTab === 'settings' ? 'active' : ''}`}
+          className={`${styles.waTabBtn} ${subTab === 'settings' ? styles.waTabBtnActive : ''}`}
           onClick={() => setSubTab('settings')}
         >
           <Settings size={15} /> WhatsApp Settings
         </button>
       </div>
 
-      {/* EXPIRY REMINDERS TAB */}
-      {subTab === 'reminders' && (
-        <div className="panel-card">
-          <div className="section-header">
-            <div>
-              <h3>Daily {settingsSummary.reminder_send_time} Expiry Reminders ({settingsSummary.expiry_reminder_days}-Day Window)</h3>
-              <p>
-                Automatically reminds active members every day at {settingsSummary.reminder_send_time} for {settingsSummary.expiry_reminder_days} days before expiry.
-              </p>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button type="button" onClick={fetchExpiring} className="btn btn-secondary btn-sm">
-                <RefreshCw size={14} /> Refresh
-              </button>
-              <button type="button" onClick={handleRunBatchNow} className="btn btn-success btn-sm" disabled={runningBatch}>
-                <Send size={14} /> {runningBatch ? 'Sending...' : `Run ${settingsSummary.reminder_send_time} Reminders Now`}
-              </button>
-            </div>
-          </div>
-
-          {settingsSummary.provider === 'qr_web' && session.status !== 'connected' && (
-            <div className="alert alert-warning" style={{ marginBottom: '16px' }}>
-              <AlertCircle size={18} />
-              <span>
-                Click <strong>Connect WhatsApp (Scan QR)</strong> above and scan once with your phone. Once linked, all daily 12:00 PM reminders and PDF receipts send automatically without opening any browser tab.
-              </span>
-            </div>
-          )}
-
-          <div className="table-wrapper">
-            {members.length === 0 ? (
-              <div className="empty-state">
-                <CheckCircle size={40} className="empty-state-icon" />
-                <p>No active members are expiring within the next {settingsSummary.expiry_reminder_days} days.</p>
+      {/* Active Panel */}
+      <div className={styles.waPanel}>
+        {/* TAB 1: EXPIRY REMINDERS */}
+        {subTab === 'reminders' && (
+          <>
+            <div className={styles.waHeader}>
+              <div className={styles.waHeaderTitle}>
+                <h3>Members Expiring Within {settingsSummary.expiry_reminder_days} Days</h3>
+                <p>Auto-scheduler runs daily at {settingsSummary.reminder_send_time} or click Run Now to dispatch immediately.</p>
               </div>
-            ) : (
+              <div className={styles.waTools}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={fetchExpiring}
+                >
+                  <RefreshCw size={15} /> Refresh
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={runningBatch}
+                  onClick={handleRunBatchNow}
+                >
+                  <Send size={15} /> {runningBatch ? 'Running Batch...' : 'Run Daily Reminder Batch Now'}
+                </button>
+              </div>
+            </div>
+
+            {settingsSummary.provider === 'qr_web' && session.status !== 'connected' && (
+              <div className={styles.waWarningWrap}>
+                <div className="alert alert-warning" style={{ marginBottom: 0 }}>
+                  <AlertCircle size={18} />
+                  <span>
+                    WhatsApp Linked Device is currently <strong>not connected</strong>. Link your WhatsApp above using Phone Number or QR Code so reminders &amp; PDFs send automatically in the background.
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="table-responsive">
               <table>
                 <thead>
                   <tr>
                     <th>Member</th>
                     <th>Phone</th>
-                    <th>Plan &amp; Expiry</th>
-                    <th>Days Left</th>
+                    <th>Plan</th>
+                    <th>Expiry Date</th>
+                    <th>Remaining</th>
                     <th>Today&apos;s Status</th>
-                    <th>Total Sent</th>
-                    <th>Actions</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {members.map((m) => (
-                    <tr key={m.id}>
-                      <td>
-                        <div className="member-name">{m.full_name}</div>
-                        {m.member_code && <span className="login-id-pill">{m.member_code}</span>}
+                  {members.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                        No members expiring within {settingsSummary.expiry_reminder_days} days.
                       </td>
-                      <td className="tabular-nums">{m.phone}</td>
-                      <td>
-                        <div style={{ textTransform: 'capitalize', fontWeight: 600 }}>{m.membership_type}</div>
-                        <div className="member-sub">{formatDate(m.expiry_date)}</div>
-                      </td>
-                      <td>
-                        <span className="badge badge-expiring">
-                          {formatDaysLeftLabel(Number(m.days_left))}
-                        </span>
-                      </td>
-                      <td>
-                        {m.today_status === 'sent' ? (
-                          <span className="badge badge-active">Sent Today</span>
-                        ) : m.today_status === 'queued_manual' ? (
-                          <span className="badge badge-inactive">Queued Today</span>
-                        ) : m.today_status === 'failed' ? (
-                          <span className="badge badge-expired">Failed</span>
-                        ) : (
-                          <span className="badge badge-neutral">Pending</span>
-                        )}
-                      </td>
-                      <td className="tabular-nums" style={{ fontWeight: 600 }}>{m.total_reminders_sent || 0}</td>
-                      <td>
-                        <div className="actions-cell">
-                          <button
-                            type="button"
-                            onClick={() => handleSendSingle(m)}
-                            disabled={sendingMemberId === m.id}
-                            className="btn btn-soft-success btn-sm"
-                            title="Send WhatsApp Reminder"
-                          >
-                            <MessageCircle size={14} /> {sendingMemberId === m.id ? '...' : 'Send'}
-                          </button>
-                          {m.wa_link && (
+                    </tr>
+                  ) : (
+                    members.map((m) => (
+                      <tr key={m.id}>
+                        <td><strong>{m.name}</strong></td>
+                        <td>{m.phone}</td>
+                        <td>{m.plan_name || 'Standard'}</td>
+                        <td>{formatDate(m.expiry_date)}</td>
+                        <td>
+                          <span className={`badge ${m.days_left <= 1 ? 'badge-expired' : 'badge-expiring'}`}>
+                            {formatDaysLeftLabel(m.days_left)}
+                          </span>
+                        </td>
+                        <td>
+                          {m.sent_today ? (
+                            <span className="badge badge-active">Sent Today</span>
+                          ) : (
+                            <span className="badge badge-neutral">Pending</span>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div style={{ display: 'inline-flex', gap: '8px' }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={sendingMemberId === m.id}
+                              onClick={() => handleSendSingle(m)}
+                            >
+                              <Send size={13} /> {sendingMemberId === m.id ? 'Sending...' : 'Send Reminder'}
+                            </button>
                             <a
                               href={m.wa_link}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="btn btn-secondary btn-icon"
-                              title="Open WhatsApp Web Directly"
+                              className="btn btn-secondary btn-sm"
+                              title="Open pre-filled WhatsApp chat"
                             >
-                              <ExternalLink size={14} />
+                              <ExternalLink size={13} /> Open WhatsApp
                             </a>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* MESSAGE LOGS TAB */}
-      {subTab === 'logs' && (
-        <div className="panel-card">
-          <div className="section-header">
-            <div>
-              <h3>WhatsApp Delivery &amp; PDF Receipt Logs</h3>
-              <p>Complete history of daily expiry reminders and payment PDF receipts</p>
             </div>
-            <button type="button" onClick={fetchLogs} className="btn btn-secondary btn-sm">
-              <RefreshCw size={14} /> Refresh Logs
-            </button>
-          </div>
-          <div className="table-wrapper">
-            {logs.length === 0 ? (
-              <div className="empty-state">
-                <MessageCircle size={40} className="empty-state-icon" />
-                <p>No WhatsApp messages logged yet.</p>
+          </>
+        )}
+
+        {/* TAB 2: MESSAGE & PDF LOGS */}
+        {subTab === 'logs' && (
+          <>
+            <div className={styles.waHeader}>
+              <div className={styles.waHeaderTitle}>
+                <h3>WhatsApp &amp; PDF Receipt Delivery Logs</h3>
+                <p>Tracks automated expiry reminders, PDF payment receipts, and test messages.</p>
               </div>
-            ) : (
+              <div className={styles.waTools}>
+                <button type="button" className="btn btn-secondary" onClick={fetchLogs}>
+                  <RefreshCw size={15} /> Refresh Logs
+                </button>
+              </div>
+            </div>
+
+            <div className="table-responsive">
               <table>
                 <thead>
                   <tr>
                     <th>Time</th>
                     <th>Type</th>
-                    <th>Member</th>
-                    <th>Phone</th>
+                    <th>Member / Phone</th>
+                    <th>PDF Receipt</th>
+                    <th>Provider</th>
                     <th>Status</th>
-                    <th>Attachment / Details</th>
-                    <th>Open</th>
+                    <th>Details</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {logs.map((l) => (
-                    <tr key={l.id}>
-                      <td className="tabular-nums" style={{ fontSize: '0.8rem' }}>
-                        {formatDate(l.created_at)}<br />
-                        <span className="member-sub">{formatTime(l.created_at)}</span>
-                      </td>
-                      <td>
-                        <span className={`badge ${l.message_type === 'payment_receipt' ? 'badge-info' : l.message_type === 'expiry_reminder' ? 'badge-expiring' : 'badge-neutral'}`}>
-                          {l.message_type.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td style={{ fontWeight: 600 }}>{l.full_name || '-'}</td>
-                      <td className="tabular-nums">{l.phone}</td>
-                      <td>
-                        <span className={`badge ${l.status === 'sent' ? 'badge-active' : l.status === 'queued_manual' ? 'badge-inactive' : 'badge-expired'}`}>
-                          {l.status === 'queued_manual' ? 'Queued' : l.status}
-                        </span>
-                      </td>
-                      <td className="member-sub" style={{ maxWidth: '280px' }}>
-                        {l.pdf_filename && <div style={{ color: 'var(--primary)', fontWeight: 600 }}>PDF: {l.pdf_filename}</div>}
-                        {l.error_message ? (
-                          <span style={{ color: 'var(--danger)' }}>{l.error_message}</span>
-                        ) : (
-                          <span>{String(l.message_body || '').slice(0, 90)}...</span>
-                        )}
-                      </td>
-                      <td>
-                        {l.wa_link && (
-                          <a
-                            href={l.wa_link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn btn-secondary btn-icon"
-                            title="Open in WhatsApp"
-                          >
-                            <ExternalLink size={14} />
-                          </a>
-                        )}
+                  {logs.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                        No WhatsApp logs yet.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    logs.map((l) => (
+                      <tr key={l.id}>
+                        <td>{formatDate(l.created_at)} {formatTime(l.created_at)}</td>
+                        <td>
+                          <span className="badge badge-info">
+                            {l.message_type === 'payment_receipt' ? 'PDF Receipt' : l.message_type === 'expiry_reminder' ? 'Expiry Reminder' : 'Test'}
+                          </span>
+                        </td>
+                        <td>
+                          <strong>{l.member_name || '—'}</strong>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{l.phone}</div>
+                        </td>
+                        <td>{l.pdf_filename || '—'}</td>
+                        <td style={{ textTransform: 'uppercase', fontSize: '0.78rem' }}>{l.provider}</td>
+                        <td>
+                          <span className={`badge ${
+                            l.status === 'sent' ? 'badge-active' :
+                              l.status === 'queued_manual' ? 'badge-expiring' : 'badge-expired'
+                          }`}>
+                            {l.status === 'queued_manual' ? 'Queued (Manual)' : l.status}
+                          </span>
+                        </td>
+                        <td style={{ maxWidth: '280px' }}>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={l.error_message || l.message_body}>
+                            {l.error_message || l.message_body}
+                          </div>
+                          {l.wa_link && (
+                            <a href={l.wa_link} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.78rem', color: 'var(--primary)' }}>
+                              Open WhatsApp Link
+                            </a>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
-            )}
-          </div>
-        </div>
-      )}
+            </div>
+          </>
+        )}
 
-      {/* SETTINGS TAB */}
-      {subTab === 'settings' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <form onSubmit={handleSaveSettings} className="panel-card">
-            <div className="section-header">
-              <div>
-                <h3>WhatsApp Automation Configuration</h3>
-                <p>Configure daily 12:00 PM expiry reminders and automatic PDF receipt delivery</p>
+        {/* TAB 3: SETTINGS & TEST */}
+        {subTab === 'settings' && (
+          <>
+            <div className={styles.waHeader}>
+              <div className={styles.waHeaderTitle}>
+                <h3>WhatsApp Automation Settings</h3>
+                <p>Configure delivery provider, daily reminder schedule, and message templates.</p>
               </div>
-              {userRole !== 'owner' && <span className="badge badge-neutral">Owner Only</span>}
+              {userRole !== 'owner' && (
+                <span className="badge badge-neutral">Read-Only (Owner Only)</span>
+              )}
             </div>
 
-            <div className="form-grid">
-              <div className="form-group">
-                <label>Gym Name (PDF &amp; WhatsApp)</label>
-                <input
-                  type="text"
-                  disabled={userRole !== 'owner'}
-                  value={settings.gym_name}
-                  onChange={(e) => setSettings((s) => ({ ...s, gym_name: e.target.value }))}
-                />
-              </div>
-              <div className="form-group">
-                <label>Default Country Code</label>
-                <input
-                  type="text"
-                  disabled={userRole !== 'owner'}
-                  value={settings.default_country_code}
-                  onChange={(e) => setSettings((s) => ({ ...s, default_country_code: e.target.value }))}
-                  placeholder="91"
-                />
-              </div>
-            </div>
-
-            <div className="form-grid">
-              <div className="form-group">
-                <label>Reminder Window (Days Before Expiry)</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="30"
-                  disabled={userRole !== 'owner'}
-                  value={settings.expiry_reminder_days}
-                  onChange={(e) => setSettings((s) => ({ ...s, expiry_reminder_days: e.target.value }))}
-                />
-              </div>
-              <div className="form-group">
-                <label>Daily Auto-Send Time (24h HH:MM)</label>
-                <input
-                  type="time"
-                  disabled={userRole !== 'owner'}
-                  value={settings.reminder_send_time}
-                  onChange={(e) => setSettings((s) => ({ ...s, reminder_send_time: e.target.value }))}
-                />
-              </div>
-            </div>
-
-            <div className="info-box" style={{ display: 'flex', gap: '24px', flexWrap: 'wrap', marginBottom: '16px' }}>
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  disabled={userRole !== 'owner'}
-                  checked={settings.auto_send_expiry}
-                  onChange={(e) => setSettings((s) => ({ ...s, auto_send_expiry: e.target.checked }))}
-                />
-                <span>Enable daily automatic expiry reminders</span>
-              </label>
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  disabled={userRole !== 'owner'}
-                  checked={settings.auto_send_receipt}
-                  onChange={(e) => setSettings((s) => ({ ...s, auto_send_receipt: e.target.checked }))}
-                />
-                <span>Auto-send PDF receipt on WhatsApp after every payment</span>
-              </label>
-            </div>
-
-            <div className="form-group">
-              <label>WhatsApp Delivery Provider</label>
-              <select
-                disabled={userRole !== 'owner'}
-                value={settings.provider}
-                onChange={(e) => setSettings((s) => ({ ...s, provider: e.target.value }))}
-              >
-                <option value="qr_web">Linked WhatsApp QR (Scan Once — Auto Background Send + PDF)</option>
-                <option value="meta_cloud">Meta WhatsApp Business Cloud API (Official Auto + PDF)</option>
-                <option value="webhook">Custom Webhook Gateway (WATI / Evolution API / UltraMsg / n8n)</option>
-                <option value="manual">Manual / Queue Mode (Log Only)</option>
-              </select>
-            </div>
-
-            {settings.provider === 'meta_cloud' && (
-              <div className="info-box" style={{ marginBottom: '16px' }}>
-                <div className="form-grid">
-                  <div className="form-group">
-                    <label>Meta Phone Number ID</label>
-                    <input
-                      type="text"
-                      disabled={userRole !== 'owner'}
-                      value={settings.meta_phone_number_id}
-                      onChange={(e) => setSettings((s) => ({ ...s, meta_phone_number_id: e.target.value }))}
-                      placeholder="e.g. 123456789012345"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>API Version</label>
-                    <input
-                      type="text"
-                      disabled={userRole !== 'owner'}
-                      value={settings.meta_api_version}
-                      onChange={(e) => setSettings((s) => ({ ...s, meta_api_version: e.target.value }))}
-                      placeholder="v21.0"
-                    />
-                  </div>
-                </div>
-                <div className="form-group" style={{ marginTop: '12px' }}>
-                  <label>Permanent Access Token</label>
-                  <input
-                    type="password"
+            <form className={styles.waConfig} onSubmit={handleSaveSettings}>
+              <div className={styles.waInputs}>
+                <div className={styles.waField}>
+                  <label>Delivery Provider</label>
+                  <select
+                    value={settings.provider}
+                    onChange={(e) => setSettings({ ...settings, provider: e.target.value })}
                     disabled={userRole !== 'owner'}
-                    value={settings.meta_access_token}
-                    onChange={(e) => setSettings((s) => ({ ...s, meta_access_token: e.target.value }))}
-                    placeholder="EAA..."
+                  >
+                    <option value="qr_web">Linked WhatsApp (QR / Phone Code — Auto-Send &amp; PDFs)</option>
+                    <option value="meta_cloud">Meta WhatsApp Cloud API (Official Business API)</option>
+                    <option value="webhook">Custom Webhook (Twilio / n8n / WATI / Interakt)</option>
+                    <option value="manual">Manual / Queue (Click-to-Send Links)</option>
+                  </select>
+                </div>
+
+                <div className={styles.waField}>
+                  <label>Gym Name (in messages)</label>
+                  <input
+                    type="text"
+                    value={settings.gym_name}
+                    onChange={(e) => setSettings({ ...settings, gym_name: e.target.value })}
+                    disabled={userRole !== 'owner'}
                   />
                 </div>
-                <div className="form-grid">
-                  <div className="form-group">
-                    <label>Expiry Template Name (Optional)</label>
-                    <input
-                      type="text"
-                      disabled={userRole !== 'owner'}
-                      value={settings.meta_expiry_template}
-                      onChange={(e) => setSettings((s) => ({ ...s, meta_expiry_template: e.target.value }))}
-                      placeholder="Leave blank for direct text"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Receipt Template Name (Optional)</label>
-                    <input
-                      type="text"
-                      disabled={userRole !== 'owner'}
-                      value={settings.meta_receipt_template}
-                      onChange={(e) => setSettings((s) => ({ ...s, meta_receipt_template: e.target.value }))}
-                      placeholder="Leave blank for PDF caption"
-                    />
-                  </div>
+
+                <div className={styles.waField}>
+                  <label>Default Country Code</label>
+                  <input
+                    type="text"
+                    value={settings.default_country_code}
+                    onChange={(e) => setSettings({ ...settings, default_country_code: e.target.value })}
+                    disabled={userRole !== 'owner'}
+                    placeholder="91"
+                  />
+                </div>
+
+                <div className={styles.waField}>
+                  <label>Remind Days Before Expiry</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="30"
+                    value={settings.expiry_reminder_days}
+                    onChange={(e) => setSettings({ ...settings, expiry_reminder_days: Number(e.target.value) })}
+                    disabled={userRole !== 'owner'}
+                  />
+                </div>
+
+                <div className={styles.waField}>
+                  <label>Daily Auto-Send Time (24h HH:MM)</label>
+                  <input
+                    type="time"
+                    value={settings.reminder_send_time}
+                    onChange={(e) => setSettings({ ...settings, reminder_send_time: e.target.value })}
+                    disabled={userRole !== 'owner'}
+                  />
+                </div>
+
+                {settings.provider === 'meta_cloud' && (
+                  <>
+                    <div className={styles.waField}>
+                      <label>Meta Phone Number ID</label>
+                      <input
+                        type="text"
+                        value={settings.meta_phone_number_id}
+                        onChange={(e) => setSettings({ ...settings, meta_phone_number_id: e.target.value })}
+                        disabled={userRole !== 'owner'}
+                      />
+                    </div>
+                    <div className={styles.waField}>
+                      <label>Meta Permanent Access Token</label>
+                      <input
+                        type="password"
+                        value={settings.meta_access_token}
+                        onChange={(e) => setSettings({ ...settings, meta_access_token: e.target.value })}
+                        disabled={userRole !== 'owner'}
+                      />
+                    </div>
+                    <div className={styles.waField}>
+                      <label>Meta Graph API Version</label>
+                      <input
+                        type="text"
+                        value={settings.meta_api_version}
+                        onChange={(e) => setSettings({ ...settings, meta_api_version: e.target.value })}
+                        disabled={userRole !== 'owner'}
+                      />
+                    </div>
+                    <div className={styles.waField}>
+                      <label>Meta Approved Expiry Template Name (Optional)</label>
+                      <input
+                        type="text"
+                        value={settings.meta_expiry_template}
+                        onChange={(e) => setSettings({ ...settings, meta_expiry_template: e.target.value })}
+                        disabled={userRole !== 'owner'}
+                        placeholder="Leave blank for freeform text"
+                      />
+                    </div>
+                    <div className={styles.waField}>
+                      <label>Meta Approved Receipt Template Name (Optional)</label>
+                      <input
+                        type="text"
+                        value={settings.meta_receipt_template}
+                        onChange={(e) => setSettings({ ...settings, meta_receipt_template: e.target.value })}
+                        disabled={userRole !== 'owner'}
+                        placeholder="Leave blank for PDF + text"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {settings.provider === 'webhook' && (
+                  <>
+                    <div className={styles.waField}>
+                      <label>Webhook Endpoint URL</label>
+                      <input
+                        type="url"
+                        value={settings.webhook_url}
+                        onChange={(e) => setSettings({ ...settings, webhook_url: e.target.value })}
+                        disabled={userRole !== 'owner'}
+                        placeholder="https://your-webhook.example.com/whatsapp"
+                      />
+                    </div>
+                    <div className={styles.waField}>
+                      <label>Webhook Bearer Token (Optional)</label>
+                      <input
+                        type="password"
+                        value={settings.webhook_token}
+                        onChange={(e) => setSettings({ ...settings, webhook_token: e.target.value })}
+                        disabled={userRole !== 'owner'}
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div className={`${styles.waField} ${styles.waFieldFull}`}>
+                  <label>Expiry Reminder Template</label>
+                  <textarea
+                    rows="3"
+                    value={settings.expiry_message_template}
+                    onChange={(e) => setSettings({ ...settings, expiry_message_template: e.target.value })}
+                    disabled={userRole !== 'owner'}
+                  />
+                  <span className={styles.waFieldHint}>
+                    Variables: {'{name}'}, {'{gym_name}'}, {'{plan_name}'}, {'{expiry_date}'}, {'{days_left}'}
+                  </span>
+                </div>
+
+                <div className={`${styles.waField} ${styles.waFieldFull}`}>
+                  <label>Payment Receipt Caption Template</label>
+                  <textarea
+                    rows="3"
+                    value={settings.receipt_message_template}
+                    onChange={(e) => setSettings({ ...settings, receipt_message_template: e.target.value })}
+                    disabled={userRole !== 'owner'}
+                  />
+                  <span className={styles.waFieldHint}>
+                    Variables: {'{name}'}, {'{gym_name}'}, {'{invoice_no}'}, {'{plan_name}'}, {'{paid_amount}'}, {'{balance_amount}'}, {'{payment_method}'}, {'{expiry_date}'}
+                  </span>
                 </div>
               </div>
-            )}
 
-            {settings.provider === 'webhook' && (
-              <div className="info-box" style={{ marginBottom: '16px' }}>
-                <div className="form-grid">
-                  <div className="form-group">
-                    <label>Webhook POST URL</label>
-                    <input
-                      type="url"
-                      disabled={userRole !== 'owner'}
-                      value={settings.webhook_url}
-                      onChange={(e) => setSettings((s) => ({ ...s, webhook_url: e.target.value }))}
-                      placeholder="https://your-gateway/send"
-                    />
+              <div className={styles.waToggles}>
+                <label className={styles.waToggle}>
+                  <div className={styles.waToggleText}>
+                    <strong>Auto-send daily expiry reminders</strong>
+                    <span>Dispatch reminders automatically at {settings.reminder_send_time || '12:00'} every day.</span>
                   </div>
-                  <div className="form-group">
-                    <label>Bearer Token (Optional)</label>
-                    <input
-                      type="password"
-                      disabled={userRole !== 'owner'}
-                      value={settings.webhook_token}
-                      onChange={(e) => setSettings((s) => ({ ...s, webhook_token: e.target.value }))}
-                    />
+                  <input
+                    type="checkbox"
+                    checked={settings.auto_send_expiry}
+                    onChange={(e) => setSettings({ ...settings, auto_send_expiry: e.target.checked })}
+                    disabled={userRole !== 'owner'}
+                  />
+                </label>
+
+                <label className={styles.waToggle}>
+                  <div className={styles.waToggleText}>
+                    <strong>Auto-send PDF receipt on payment</strong>
+                    <span>Send official PDF invoice immediately after recording a payment.</span>
                   </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.auto_send_receipt}
+                    onChange={(e) => setSettings({ ...settings, auto_send_receipt: e.target.checked })}
+                    disabled={userRole !== 'owner'}
+                  />
+                </label>
+              </div>
+
+              {userRole === 'owner' && (
+                <div className={styles.waSave}>
+                  <span className={styles.waFieldHint}>Changes take effect immediately for scheduled &amp; manual sends.</span>
+                  <button type="submit" className="btn btn-primary" disabled={savingSettings}>
+                    {savingSettings ? 'Saving...' : 'Save WhatsApp Settings'}
+                  </button>
                 </div>
-                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '8px' }}>
-                  Receives JSON: <code>{`{ to, message, message_type, filename, pdf_base64, meta }`}</code>
-                </div>
-              </div>
-            )}
+              )}
+            </form>
 
-            <div className="form-group">
-              <label>Expiry Reminder Message Template</label>
-              <textarea
-                rows={3}
-                disabled={userRole !== 'owner'}
-                value={settings.expiry_message_template}
-                onChange={(e) => setSettings((s) => ({ ...s, expiry_message_template: e.target.value }))}
-              />
-              <div className="member-sub" style={{ marginTop: '4px' }}>
-                Variables: <code>{'{name}'}</code>, <code>{'{gym_name}'}</code>, <code>{'{plan}'}</code>, <code>{'{expiry_date}'}</code>, <code>{'{days_left}'}</code>
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label>Payment Receipt Message Template</label>
-              <textarea
-                rows={3}
-                disabled={userRole !== 'owner'}
-                value={settings.receipt_message_template}
-                onChange={(e) => setSettings((s) => ({ ...s, receipt_message_template: e.target.value }))}
-              />
-              <div className="member-sub" style={{ marginTop: '4px' }}>
-                Variables: <code>{'{name}'}</code>, <code>{'{gym_name}'}</code>, <code>{'{receipt_no}'}</code>, <code>{'{plan}'}</code>, <code>{'{amount_paid}'}</code>, <code>{'{balance_due}'}</code>, <code>{'{payment_date}'}</code>
-              </div>
-            </div>
-
-            {userRole === 'owner' && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button type="submit" className="btn btn-primary" disabled={savingSettings}>
-                  {savingSettings ? 'Saving...' : 'Save WhatsApp Settings'}
-                </button>
-              </div>
-            )}
-          </form>
-
-          {userRole === 'owner' && (
-            <div className="panel-card">
-              <h3 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '10px' }}>Send Test WhatsApp Message</h3>
-              <form onSubmit={handleSendTest} className="toolbar-row" style={{ marginBottom: 0 }}>
+            {/* Test Message */}
+            <form className={styles.waTest} onSubmit={handleSendTest}>
+              <h4>Send Test WhatsApp Message</h4>
+              <p>Verify your active provider ({providerLabel}) by sending a test WhatsApp message.</p>
+              <div className={styles.waTestRow}>
                 <input
-                  type="tel"
-                  required
+                  type="text"
+                  placeholder="Enter phone number (e.g. 9876543210)"
                   value={testPhone}
                   onChange={(e) => setTestPhone(e.target.value)}
-                  placeholder="Enter 10-digit WhatsApp number (e.g. 9876543210)"
-                  style={{ flex: 1, minWidth: '240px' }}
+                  required
                 />
-                <button type="submit" className="btn btn-success">
-                  <MessageCircle size={15} /> Send Test
+                <button type="submit" className={styles.waMint}>
+                  <Send size={15} /> Send Test Message
                 </button>
-              </form>
-            </div>
-          )}
-        </div>
-      )}
+              </div>
+            </form>
+          </>
+        )}
+      </div>
     </div>
   );
 }

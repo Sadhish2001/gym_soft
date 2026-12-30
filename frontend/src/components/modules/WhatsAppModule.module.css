@@ -1,0 +1,780 @@
+.waView {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ─── 4-Card KPI Row ─────────────────────────────────────────── */
+.waStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.stat {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(24, 24, 27, 0.92), rgba(14, 14, 17, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.stat::before {
+  content: '';
+  position: absolute;
+  inset: -40% -20% auto auto;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--tint, rgba(230, 184, 77, 0.18)) 0%, transparent 70%);
+  pointer-events: none;
+  opacity: 0.75;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.stat::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.06) 50%, transparent 70%);
+  transform: translateX(-120%);
+  transition: transform 0.6s ease;
+  pointer-events: none;
+}
+
+.stat:hover {
+  transform: translateY(-2px);
+  border-color: rgba(230, 184, 77, 0.35);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+}
+
+.stat:hover::after {
+  transform: translateX(120%);
+}
+
+.statBody {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.statLabel {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statValue {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+}
+
+.statValue em {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 700;
+  color: rgba(230, 184, 77, 0.9);
+  margin-left: 4px;
+}
+
+.statSub {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.46);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sculpture {
+  position: relative;
+  z-index: 1;
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background-image: url('../../assets/whatsapp/wa-sculpture.webp');
+  background-size: 200% 200%;
+  background-repeat: no-repeat;
+  background-position: var(--pos, 0% 0%);
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45));
+}
+
+/* ─── Hero Device Linking Card ───────────────────────────────── */
+.waDevice {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.85fr);
+  gap: 24px;
+  align-items: center;
+  padding: 24px 26px;
+  border-radius: 20px;
+  background:
+    radial-gradient(circle at 85% 25%, #09523949 0%, transparent 55%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(37, 211, 102, 0.03) 0px,
+      rgba(37, 211, 102, 0.03) 1px,
+      transparent 1px,
+      transparent 16px
+    ),
+    linear-gradient(145deg, rgba(16, 20, 19, 0.96), rgba(11, 13, 14, 0.98));
+  border: 1px solid rgba(37, 211, 102, 0.22);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.waConnect {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.waTopRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.waTitle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.waTitleBadge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(37, 211, 102, 0.14);
+  border: 1px solid rgba(37, 211, 102, 0.35);
+  color: #4ade80;
+  flex-shrink: 0;
+}
+
+.waTitle h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.waTitle p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.waStatusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.waStatusConnected {
+  border-color: rgba(37, 211, 102, 0.4);
+  background: rgba(37, 211, 102, 0.14);
+  color: #4ade80;
+}
+
+.waStatusConnecting {
+  border-color: rgba(230, 184, 77, 0.45);
+  background: rgba(230, 184, 77, 0.14);
+  color: #facc15;
+}
+
+.waStatusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.waModes {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 4px;
+}
+
+.waModeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.waModeBtnActive {
+  background: rgba(37, 211, 102, 0.16);
+  color: #6ee7b7;
+  box-shadow: inset 0 0 0 1px rgba(37, 211, 102, 0.35);
+}
+
+.waPhoneRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.waPhone {
+  display: flex;
+  align-items: center;
+  flex: 1 1 240px;
+  max-width: 340px;
+  height: 42px;
+  border-radius: 11px;
+  background: rgba(10, 12, 14, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.waPhone:focus-within {
+  border-color: rgba(37, 211, 102, 0.55);
+  box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.12);
+}
+
+.waPhonePrefix {
+  padding: 0 12px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #6ee7b7;
+  background: rgba(37, 211, 102, 0.08);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  user-select: none;
+}
+
+.waPhone input[type='text'],
+.waPhone input[type='tel'] {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  color: #f8fafc;
+  font-size: 13.5px;
+  box-shadow: none !important;
+}
+
+.waMint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 11px;
+  border: 1px solid rgba(37, 211, 102, 0.45);
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  color: #052e16;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(34, 197, 94, 0.25);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.waMint:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 10px 24px rgba(34, 197, 94, 0.32);
+}
+
+.waMint:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.waGhostBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.waGhostBtn:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.waDangerBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.waDangerBtn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.waPair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(37, 211, 102, 0.25);
+}
+
+.pin {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #4ade80;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(37, 211, 102, 0.1);
+  border: 1px dashed rgba(37, 211, 102, 0.45);
+}
+
+.waPairSteps {
+  font-size: 12px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.waQrBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.waQrFrame {
+  width: 144px;
+  height: 144px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.waQrFrame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.waConnectedCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(37, 211, 102, 0.08);
+  border: 1px solid rgba(37, 211, 102, 0.28);
+}
+
+.waConnectedMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.waConnectedMeta strong {
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.waConnectedMeta span {
+  font-size: 12.5px;
+  color: #86efac;
+}
+
+.waHero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 190px;
+}
+
+.waHero img {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.55));
+  animation: waFloat 5.5s ease-in-out infinite;
+}
+
+@keyframes waFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+/* ─── Segmented Tabs ─────────────────────────────────────────── */
+.waTabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(17, 17, 20, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.waTabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.waTabBtn:hover {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.waTabBtnActive {
+  background: linear-gradient(135deg, rgba(230, 184, 77, 0.2), rgba(230, 184, 77, 0.08));
+  color: #facc15;
+  box-shadow: inset 0 0 0 1px rgba(230, 184, 77, 0.35);
+}
+
+.waTabCount {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(230, 184, 77, 0.18);
+  color: #fde047;
+}
+
+/* ─── Main Panel Surface ─────────────────────────────────────── */
+.waPanel {
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(20, 20, 24, 0.94), rgba(13, 13, 16, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+}
+
+.waHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.waHeaderTitle h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.waHeaderTitle p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.waTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.waWarningWrap {
+  padding: 14px 22px 0;
+}
+
+/* ─── Settings Config Grid ───────────────────────────────────── */
+.waConfig {
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.waInputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.waField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.waFieldFull {
+  grid-column: 1 / -1;
+}
+
+.waField label {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.waFieldHint {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.waToggles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.waToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+.waToggleText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.waToggleText strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.waToggleText span {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.waToggle input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 39px !important;
+  min-width: 39px;
+  height: 23px !important;
+  padding: 0 !important;
+  margin: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.waToggle input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 0.2s ease;
+}
+
+.waToggle input[type='checkbox']:checked {
+  background: #22c55e;
+  border-color: #22c55e;
+}
+
+.waToggle input[type='checkbox']:checked::after {
+  transform: translateX(16px);
+}
+
+.waToggle input[type='checkbox']:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.waSave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+}
+
+.waTest {
+  padding: 18px 22px 22px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.waTest h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.waTest p {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.waTestRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.waTestRow input {
+  flex: 1 1 240px;
+  max-width: 340px;
+}
+
+.waErrorNote {
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #fca5a5;
+  font-size: 12.5px;
+}
+
+/* ─── Responsive Breakpoints ─────────────────────────────────── */
+@media (max-width: 1120px) {
+  .waStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .waDevice {
+    grid-template-columns: 1fr;
+  }
+
+  .waHero {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .waStats,
+  .waInputs,
+  .waToggles {
+    grid-template-columns: 1fr;
+  }
+
+  .waHeader {
+    padding: 16px;
+  }
+
+  .waConfig,
+  .waTest {
+    padding: 16px;
+  }
+}

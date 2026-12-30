@@ -2,14 +2,11 @@ const db = require('../config/db');
 const { buildReceiptPdfBuffer } = require('../utils/pdfGenerator');
 const { sendPaymentReceiptPdf, getSettings } = require('../services/whatsappService');
 const { unrestrictUserNow } = require('../services/zkDeviceService');
-
-const toDateStr = (d) => {
-  const date = new Date(d);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
+const {
+  toDateStr,
+  computePaymentStatus,
+  insertPaymentRecord
+} = require('../utils/paymentHelper');
 
 const escapeCsv = (val) => {
   if (val === null || val === undefined) return '';
@@ -18,32 +15,6 @@ const escapeCsv = (val) => {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
-};
-
-const generateReceiptNo = async (connection) => {
-  const datePart = toDateStr(new Date()).replace(/-/g, '');
-  const prefix = `REC-${datePart}-`;
-  const [rows] = await connection.query(
-    'SELECT receipt_no FROM payments WHERE receipt_no LIKE ? ORDER BY id DESC LIMIT 1',
-    [`${prefix}%`]
-  );
-  let seq = 1;
-  if (rows.length > 0 && rows[0].receipt_no) {
-    const parts = rows[0].receipt_no.split('-');
-    const lastSeq = parseInt(parts[parts.length - 1], 10);
-    if (!Number.isNaN(lastSeq)) seq = lastSeq + 1;
-  }
-  return `${prefix}${String(seq).padStart(4, '0')}`;
-};
-
-const computePaymentStatus = (amountDue, amountPaid) => {
-  const due = Number(amountDue) || 0;
-  const paid = Number(amountPaid) || 0;
-  const balance = Math.max(0, Number((due - paid).toFixed(2)));
-  let status = 'paid';
-  if (paid <= 0 && due > 0) status = 'pending';
-  else if (balance > 0) status = 'partial';
-  return { balance, status };
 };
 
 // ================= PLANS MODULE =================
@@ -564,37 +535,22 @@ exports.createPayment = async (req, res) => {
     }
     const member = members[0];
 
-    const receiptNo = await generateReceiptNo(connection);
-    const { balance, status } = computePaymentStatus(dueNum, paidNum);
-    const payDate = payment_date || toDateStr(new Date());
-
-    const [result] = await connection.query(
-      `INSERT INTO payments (
-         receipt_no, member_id, plan_slug, plan_name,
-         admission_fee, amount_due, amount_paid, balance_due, payment_status,
-         payment_method, payment_date, due_date,
-         period_start, period_end, reference_no, notes, recorded_by
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        receiptNo,
-        member_id,
-        plan_slug || member.membership_type,
-        plan_name,
-        admissionNum,
-        dueNum,
-        paidNum,
-        balance,
-        status,
-        payment_method,
-        payDate,
-        balance > 0 ? (due_date || null) : null,
-        period_start || null,
-        period_end || null,
-        reference_no || null,
-        notes || null,
-        req.user.id
-      ]
-    );
+    const { insertId, receiptNo } = await insertPaymentRecord(connection, {
+      member_id,
+      plan_slug: plan_slug || member.membership_type,
+      plan_name,
+      admission_fee: admissionNum,
+      amount_due: dueNum,
+      amount_paid: paidNum,
+      payment_method,
+      payment_date,
+      due_date,
+      period_start,
+      period_end,
+      reference_no,
+      notes,
+      recorded_by: req.user.id
+    });
 
     if (renew_membership && period_end) {
       const newPlan = plan_slug && String(plan_slug).trim() ? String(plan_slug).trim() : member.membership_type;
@@ -622,7 +578,7 @@ exports.createPayment = async (req, res) => {
        LEFT JOIN users u ON m.user_id = u.id
        LEFT JOIN users ur ON p.recorded_by = ur.id
        WHERE p.id = ?`,
-      [result.insertId]
+      [insertId]
     );
 
     // Automatically generate PDF receipt and send via WhatsApp (non-blocking for payment save)

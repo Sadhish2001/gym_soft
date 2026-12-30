@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS members (
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(100) DEFAULT NULL,
     phone VARCHAR(20) NOT NULL,
+    aadhaar_number VARCHAR(20) UNIQUE DEFAULT NULL,
     status ENUM('active', 'expired') DEFAULT 'active',
     join_date DATE NOT NULL,
     expiry_date DATE NOT NULL,
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS members (
     FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL,
     INDEX idx_members_status_expiry (status, expiry_date),
     INDEX idx_members_phone (phone),
+    INDEX idx_members_aadhaar (aadhaar_number),
     INDEX idx_members_type (membership_type),
     INDEX idx_members_biometric (biometric_id)
 );

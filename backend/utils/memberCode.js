@@ -45,11 +45,38 @@ const getNextMemberCode = async (connection) => {
   return formatMemberCode(maxSeq + 1);
 };
 
+/**
+ * Computes the next sequential numeric biometric_id starting from 1.
+ * Respects both existing numeric biometric IDs and current member count
+ * (e.g. if 6 members exist, the next auto-generated Biometric ID is "7").
+ */
+const getNextBiometricId = async (connection) => {
+  const [rows] = await connection.query('SELECT biometric_id FROM members');
+  const existingSet = new Set();
+  let maxNumeric = 0;
+  for (const row of rows) {
+    const raw = row.biometric_id ? String(row.biometric_id).trim() : '';
+    if (raw) {
+      existingSet.add(raw);
+      if (/^\d+$/.test(raw)) {
+        const val = parseInt(raw, 10);
+        if (val > maxNumeric) maxNumeric = val;
+      }
+    }
+  }
+  let nextNum = Math.max(maxNumeric, rows.length) + 1;
+  while (existingSet.has(String(nextNum))) {
+    nextNum += 1;
+  }
+  return String(nextNum);
+};
+
 module.exports = {
   LETTER_CAPACITY,
   MAX_MEMBER_SEQ,
   formatMemberCode,
   parseMemberCodeSeq,
   isStandardMemberCode,
-  getNextMemberCode
+  getNextMemberCode,
+  getNextBiometricId
 };

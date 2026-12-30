@@ -6,8 +6,9 @@ const { authMiddleware, requireRole } = require('../middleware/authMiddleware');
 // Staff-only access (Admin/Owner and Manager only)
 router.use(authMiddleware, requireRole('owner', 'manager'));
 
-// Get stats
+// Get stats & next auto-generated biometric ID
 router.get('/stats', memberController.getDashboardStats);
+router.get('/next-biometric-id', memberController.getNextBiometricIdPreview);
 
 // Members Directory base queries
 router.get('/', memberController.getMembers);

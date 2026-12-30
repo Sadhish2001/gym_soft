@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Fingerprint } from 'lucide-react';
+import { X, Fingerprint, Lock, AlertCircle } from 'lucide-react';
 import {
   todayDateInput,
   formatDateInput,
@@ -21,14 +21,17 @@ export default function MemberModal({
   editingMember,
   plans = [],
   admissionFee = 0,
+  nextBiometricId = '1',
   onClose,
   onSubmit
 }) {
-  const [recordInitialPayment, setRecordInitialPayment] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     full_name: '',
     email: '',
     phone: '',
+    aadhaar_number: '',
     biometric_id: '',
     status: 'active',
     membership_type: 'monthly',
@@ -48,19 +51,23 @@ export default function MemberModal({
   plansRef.current = plans;
   const admissionFeeRef = useRef(admissionFee);
   admissionFeeRef.current = admissionFee;
+  const nextBioRef = useRef(nextBiometricId);
+  nextBioRef.current = nextBiometricId;
 
   useEffect(() => {
     if (!isOpen) return;
+    setFormError('');
+    setSubmitting(false);
     const currentPlans = plansRef.current;
     const currentAdmFee = Number(admissionFeeRef.current || 0);
 
     if (editingMember) {
-      setRecordInitialPayment(false);
       const existingPlan = currentPlans.find((p) => p.slug === editingMember.membership_type);
       setFormData({
         full_name: editingMember.full_name || '',
         email: editingMember.email || '',
         phone: editingMember.phone || '',
+        aadhaar_number: editingMember.aadhaar_number || '',
         biometric_id: editingMember.biometric_id || '',
         status: editingMember.status || 'active',
         membership_type: editingMember.membership_type || (currentPlans[0]?.slug || 'monthly'),
@@ -83,12 +90,12 @@ export default function MemberModal({
       const slug = defaultPlan ? defaultPlan.slug : 'monthly';
       const days = defaultPlan ? Number(defaultPlan.duration_days) : 30;
       const { appliedAdmission, totalDue } = computeInitialFees(defaultPlan, true, currentAdmFee);
-      setRecordInitialPayment(false);
       setFormData({
         full_name: '',
         email: '',
         phone: '',
-        biometric_id: '',
+        aadhaar_number: '',
+        biometric_id: String(nextBioRef.current || '1'),
         status: 'active',
         membership_type: slug,
         join_date: today,
@@ -103,6 +110,14 @@ export default function MemberModal({
       });
     }
   }, [isOpen, editingMember]);
+
+  useEffect(() => {
+    if (!isOpen || editingMember) return;
+    setFormData((prev) => {
+      if (prev.biometric_id === String(nextBiometricId || '1')) return prev;
+      return { ...prev, biometric_id: String(nextBiometricId || '1') };
+    });
+  }, [nextBiometricId, isOpen, editingMember]);
 
   useEffect(() => {
     if (!isOpen || editingMember) return;
@@ -162,16 +177,50 @@ export default function MemberModal({
     }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    onSubmit(formData, !editingMember && recordInitialPayment);
+    setFormError('');
+
+    const cleanAadhaar = String(formData.aadhaar_number || '').replace(/[\s-]+/g, '').trim();
+    if (!editingMember || cleanAadhaar || editingMember.aadhaar_number) {
+      if (!/^\d{12}$/.test(cleanAadhaar)) {
+        setFormError('Please enter a valid 12-digit Aadhaar card number.');
+        return;
+      }
+    }
+
+    if (!editingMember) {
+      const due = Number(formData.amount_due);
+      const paid = Number(formData.amount_paid);
+      if (Number.isNaN(due) || due < 0 || Number.isNaN(paid) || paid < 0) {
+        setFormError('Please enter valid payment amounts.');
+        return;
+      }
+      if (due > 0 && paid <= 0) {
+        setFormError('Initial membership payment is mandatory before registering the member.');
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      await onSubmit(
+        {
+          ...formData,
+          aadhaar_number: cleanAadhaar
+        },
+        !editingMember
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const balance = Math.max(0, Number(formData.amount_due || 0) - Number(formData.amount_paid || 0));
 
   return (
     <div className="modal-overlay">
-      <div className="modal-content" style={{ maxWidth: '640px' }}>
+      <div className="modal-content" style={{ maxWidth: '660px' }}>
         <div className="modal-header">
           <h2>{editingMember ? 'Edit Gym Member' : 'Register New Member'}</h2>
           <button type="button" onClick={onClose} className="close-btn">
@@ -180,6 +229,13 @@ export default function MemberModal({
         </div>
 
         <form onSubmit={handleSubmit} autoComplete="off">
+          {formError && (
+            <div className="alert alert-danger" style={{ marginBottom: '14px' }}>
+              <AlertCircle size={17} />
+              <span>{formError}</span>
+            </div>
+          )}
+
           <div className="form-group">
             <label htmlFor="mName">Full Name *</label>
             <input
@@ -220,21 +276,46 @@ export default function MemberModal({
             </div>
           </div>
 
-          <div className="form-group">
-            <label htmlFor="mBioId">Biometric ID / Machine Enroll ID (Optional)</label>
-            <div className="input-with-icon">
-              <Fingerprint size={17} className="input-icon" />
+          <div className="form-grid">
+            <div className="form-group">
+              <label htmlFor="mAadhaar">
+                Aadhaar Card Number {!editingMember || editingMember?.aadhaar_number ? '*' : '(Optional for legacy)'}
+              </label>
               <input
-                id="mBioId"
+                id="mAadhaar"
                 type="text"
+                inputMode="numeric"
+                maxLength={14}
+                required={!editingMember || Boolean(editingMember?.aadhaar_number)}
                 autoComplete="off"
-                value={formData.biometric_id}
-                onChange={(e) => setFormData((p) => ({ ...p, biometric_id: e.target.value }))}
-                placeholder="e.g. 101 or BIO-101 (ID from fingerprint/face machine)"
+                value={formData.aadhaar_number}
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/[^\d\s-]/g, '');
+                  setFormData((p) => ({ ...p, aadhaar_number: digitsOnly }));
+                }}
+                placeholder="12-digit Aadhaar (e.g. 123456789012)"
               />
             </div>
-            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Used to automatically calculate Check-In &amp; Check-Out when the member scans on the biometric machine.
+
+            <div className="form-group">
+              <label htmlFor="mBioId" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>Biometric ID / Machine Enroll ID</span>
+                <Lock size={12} style={{ color: 'var(--primary)' }} />
+              </label>
+              <div className="input-with-icon">
+                <Fingerprint size={17} className="input-icon" />
+                <input
+                  id="mBioId"
+                  type="text"
+                  readOnly
+                  disabled
+                  value={editingMember ? (formData.biometric_id || 'Not Assigned') : formData.biometric_id}
+                  style={{ fontWeight: 700, color: 'var(--primary)', cursor: 'not-allowed' }}
+                />
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                Auto-generated sequential ID (locked — cannot be edited).
+              </div>
             </div>
           </div>
 
@@ -381,84 +462,80 @@ export default function MemberModal({
 
           {!editingMember && (
             <div className="info-box" style={{ marginTop: '6px' }}>
-              <label className="checkbox-row" style={{ marginBottom: recordInitialPayment ? '14px' : 0 }}>
-                <input
-                  type="checkbox"
-                  checked={recordInitialPayment}
-                  onChange={(e) => setRecordInitialPayment(e.target.checked)}
-                />
-                <span>Record initial membership payment now</span>
-              </label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                  Initial Membership Payment *
+                </span>
+                <span className="badge badge-info">Mandatory to Register</span>
+              </div>
 
-              {recordInitialPayment && (
-                <>
-                  <div className="form-grid">
-                    <div className="form-group">
-                      <label htmlFor="initDue">
-                        {appliedAdmissionFee > 0
-                          ? 'Plan + Admission Fee / Amount Due'
-                          : 'Plan Fee / Amount Due'}
-                      </label>
-                      <input
-                        id="initDue"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={formData.amount_due}
-                        onChange={(e) => setFormData((p) => ({ ...p, amount_due: e.target.value }))}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="initPaid">Amount Paid Now</label>
-                      <input
-                        id="initPaid"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={formData.amount_paid}
-                        onChange={(e) => setFormData((p) => ({ ...p, amount_paid: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                  <div className="form-grid">
-                    <div className="form-group">
-                      <label htmlFor="initMethod">Payment Method</label>
-                      <select
-                        id="initMethod"
-                        value={formData.payment_method}
-                        onChange={(e) => setFormData((p) => ({ ...p, payment_method: e.target.value }))}
-                      >
-                        <option value="cash">Cash</option>
-                        <option value="upi">UPI / GPay</option>
-                        <option value="card">Card</option>
-                        <option value="bank_transfer">Bank Transfer</option>
-                        <option value="other">Other</option>
-                      </select>
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="initRef">Referred By / Reference (Optional)</label>
-                      <input
-                        id="initRef"
-                        type="text"
-                        autoComplete="off"
-                        value={formData.reference_no}
-                        onChange={(e) => setFormData((p) => ({ ...p, reference_no: e.target.value }))}
-                        placeholder="e.g. Name of person who referred"
-                      />
-                    </div>
-                  </div>
-                  {balance > 0 && (
-                    <div className="form-group" style={{ marginTop: '12px', marginBottom: 0 }}>
-                      <label htmlFor="initDueDate">Balance Due Date (Balance: ₹{balance})</label>
-                      <input
-                        id="initDueDate"
-                        type="date"
-                        value={formData.due_date}
-                        onChange={(e) => setFormData((p) => ({ ...p, due_date: e.target.value }))}
-                      />
-                    </div>
-                  )}
-                </>
+              <div className="form-grid">
+                <div className="form-group">
+                  <label htmlFor="initDue">
+                    {appliedAdmissionFee > 0
+                      ? 'Plan + Admission Fee / Amount Due *'
+                      : 'Plan Fee / Amount Due *'}
+                  </label>
+                  <input
+                    id="initDue"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={formData.amount_due}
+                    onChange={(e) => setFormData((p) => ({ ...p, amount_due: e.target.value }))}
+                  />
+                </div>
+                <div className="form-group">
+                  <label htmlFor="initPaid">Amount Paid Now *</label>
+                  <input
+                    id="initPaid"
+                    type="number"
+                    min={Number(formData.amount_due) > 0 ? '0.01' : '0'}
+                    step="0.01"
+                    required
+                    value={formData.amount_paid}
+                    onChange={(e) => setFormData((p) => ({ ...p, amount_paid: e.target.value }))}
+                  />
+                </div>
+              </div>
+              <div className="form-grid">
+                <div className="form-group">
+                  <label htmlFor="initMethod">Payment Method *</label>
+                  <select
+                    id="initMethod"
+                    value={formData.payment_method}
+                    onChange={(e) => setFormData((p) => ({ ...p, payment_method: e.target.value }))}
+                  >
+                    <option value="cash">Cash</option>
+                    <option value="upi">UPI / GPay</option>
+                    <option value="card">Card</option>
+                    <option value="bank_transfer">Bank Transfer</option>
+                    <option value="other">Other</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label htmlFor="initRef">Referred By / Reference (Optional)</label>
+                  <input
+                    id="initRef"
+                    type="text"
+                    autoComplete="off"
+                    value={formData.reference_no}
+                    onChange={(e) => setFormData((p) => ({ ...p, reference_no: e.target.value }))}
+                    placeholder="e.g. Name of person who referred"
+                  />
+                </div>
+              </div>
+              {balance > 0 && (
+                <div className="form-group" style={{ marginTop: '12px', marginBottom: 0 }}>
+                  <label htmlFor="initDueDate">Balance Due Date (Balance: ₹{balance})</label>
+                  <input
+                    id="initDueDate"
+                    type="date"
+                    value={formData.due_date}
+                    onChange={(e) => setFormData((p) => ({ ...p, due_date: e.target.value }))}
+                  />
+                </div>
               )}
             </div>
           )}
@@ -467,8 +544,12 @@ export default function MemberModal({
             <button type="button" onClick={onClose} className="btn btn-secondary">
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary">
-              {editingMember ? 'Save Changes' : 'Register Member'}
+            <button type="submit" disabled={submitting} className="btn btn-primary">
+              {submitting
+                ? 'Saving...'
+                : editingMember
+                  ? 'Save Changes'
+                  : 'Record Payment & Register Member'}
             </button>
           </div>
         </form>

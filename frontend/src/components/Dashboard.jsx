@@ -68,6 +68,7 @@ export default function Dashboard() {
   // Modal States
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
+  const [nextBiometricId, setNextBiometricId] = useState('1');
 
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [viewingMember, setViewingMember] = useState(null);
@@ -214,8 +215,45 @@ export default function Dashboard() {
     fetchStats();
   };
 
+  const computeFallbackNextBiometricId = useCallback((list) => {
+    let maxNumeric = 0;
+    const used = new Set();
+    for (const m of list || []) {
+      const raw = m?.biometric_id ? String(m.biometric_id).trim() : '';
+      if (raw) {
+        used.add(raw);
+        if (/^\d+$/.test(raw)) {
+          const val = parseInt(raw, 10);
+          if (val > maxNumeric) maxNumeric = val;
+        }
+      }
+    }
+    let nextNum = Math.max(maxNumeric, (list || []).length) + 1;
+    while (used.has(String(nextNum))) nextNum += 1;
+    return String(nextNum);
+  }, []);
+
+  const openAddMemberModal = async () => {
+    setEditingMember(null);
+    setNextBiometricId(computeFallbackNextBiometricId(allMembers));
+    setIsMemberModalOpen(true);
+    try {
+      const res = await fetch(`${API_URL}/members/next-biometric-id`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.next_biometric_id) {
+          setNextBiometricId(String(data.next_biometric_id));
+        }
+      }
+    } catch {
+      // Keep local fallback value
+    }
+  };
+
   // --- Member CRUD ---
-  const handleMemberSubmit = async (formData, shouldRecordInitialPayment) => {
+  const handleMemberSubmit = async (formData) => {
     try {
       const method = editingMember ? 'PUT' : 'POST';
       const url = editingMember ? `${API_URL}/members/${editingMember.id}` : `${API_URL}/members`;
@@ -224,7 +262,7 @@ export default function Dashboard() {
         full_name: formData.full_name,
         email: formData.email,
         phone: formData.phone,
-        biometric_id: formData.biometric_id || '',
+        aadhaar_number: formData.aadhaar_number,
         membership_type: formData.membership_type,
         join_date: formData.join_date,
         expiry_date: formData.expiry_date,
@@ -232,6 +270,21 @@ export default function Dashboard() {
       };
       if (editingMember) {
         memberPayload.status = formData.status;
+      } else {
+        const plan = plans.find((p) => p.slug === formData.membership_type);
+        memberPayload.initial_payment = {
+          plan_slug: formData.membership_type,
+          plan_name: plan ? plan.name : `${formData.membership_type} Plan`,
+          admission_fee: Number(formData.admission_fee || 0),
+          amount_due: Number(formData.amount_due || 0),
+          amount_paid: Number(formData.amount_paid || 0),
+          payment_method: formData.payment_method || 'cash',
+          payment_date: formData.join_date,
+          due_date: formData.due_date || undefined,
+          period_start: formData.join_date,
+          period_end: formData.expiry_date,
+          reference_no: formData.reference_no || undefined
+        };
       }
 
       const res = await fetch(url, {
@@ -249,52 +302,24 @@ export default function Dashboard() {
         return;
       }
 
-      if (!editingMember && shouldRecordInitialPayment) {
-        const plan = plans.find((p) => p.slug === formData.membership_type);
-        const payRes = await fetch(`${API_URL}/payments`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify({
-            member_id: data.id,
-            plan_slug: formData.membership_type,
-            plan_name: plan ? plan.name : `${formData.membership_type} Plan`,
-            admission_fee: Number(formData.admission_fee || 0),
-            amount_due: Number(formData.amount_due || 0),
-            amount_paid: Number(formData.amount_paid || 0),
-            payment_method: formData.payment_method || 'cash',
-            payment_date: formData.join_date,
-            due_date: formData.due_date || undefined,
-            period_start: formData.join_date,
-            period_end: formData.expiry_date,
-            reference_no: formData.reference_no || undefined,
-            renew_membership: false
-          })
-        });
-        if (payRes.ok) {
-          const payData = await payRes.json();
-          const waStatus = payData.whatsapp?.status;
-          const waNote =
-            waStatus === 'sent'
-              ? ' • PDF sent automatically on WhatsApp!'
-              : waStatus === 'failed'
-                ? ' • Link WhatsApp QR to auto-send PDF.'
-                : '';
-          triggerNotification('success', `Member registered (${data.login_id}) & receipt ${payData.payment?.receipt_no || ''} saved${waNote}`);
-          setPaymentRefreshKey((k) => k + 1);
-          if (payData.payment) {
-            setReceiptPayment(payData.payment);
-          }
-        } else {
-          triggerNotification('warning', `Member registered (${data.login_id}), but initial payment failed to save.`);
-        }
-      } else {
+      if (!editingMember) {
+        const waStatus = data.whatsapp?.status;
+        const waNote =
+          waStatus === 'sent'
+            ? ' • PDF sent automatically on WhatsApp!'
+            : waStatus === 'failed'
+              ? ' • Link WhatsApp QR to auto-send PDF.'
+              : '';
         triggerNotification(
           'success',
-          editingMember ? 'Member updated successfully' : `New member registered! Login ID: ${data.login_id}`
+          `Member registered (${data.login_id} • BIO: ${data.biometric_id}) & receipt ${data.payment?.receipt_no || ''} saved${waNote}`
         );
+        setPaymentRefreshKey((k) => k + 1);
+        if (data.payment) {
+          setReceiptPayment(data.payment);
+        }
+      } else {
+        triggerNotification('success', 'Member updated successfully');
       }
 
       setIsMemberModalOpen(false);
@@ -541,7 +566,7 @@ export default function Dashboard() {
             </button>
             <button
               type="button"
-              onClick={() => { setEditingMember(null); setIsMemberModalOpen(true); }}
+              onClick={openAddMemberModal}
               className="btn btn-primary btn-sm"
             >
               <Plus size={15} /> Add Member
@@ -566,7 +591,7 @@ export default function Dashboard() {
               onNavigate={setActiveModule}
               onQuickCheckIn={handleCheckIn}
               onQuickCheckOut={handleCheckOut}
-              onAddMember={() => { setEditingMember(null); setIsMemberModalOpen(true); }}
+              onAddMember={openAddMemberModal}
               onRecordPayment={openNewPaymentModal}
               onFilterMembers={(status) => {
                 setFilterStatus(status);
@@ -588,7 +613,7 @@ export default function Dashboard() {
               onFilterStatusChange={setFilterStatus}
               filterType={filterType}
               onFilterTypeChange={setFilterType}
-              onAddMember={() => { setEditingMember(null); setIsMemberModalOpen(true); }}
+              onAddMember={openAddMemberModal}
               onViewMember={loadMemberDetails}
               onEditMember={(m) => { setEditingMember(m); setIsMemberModalOpen(true); }}
               onDeleteMember={handleDeleteMember}
@@ -662,6 +687,7 @@ export default function Dashboard() {
         editingMember={editingMember}
         plans={plans}
         admissionFee={admissionFee}
+        nextBiometricId={nextBiometricId}
         onClose={() => setIsMemberModalOpen(false)}
         onSubmit={handleMemberSubmit}
       />

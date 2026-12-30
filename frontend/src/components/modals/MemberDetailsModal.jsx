@@ -111,6 +111,14 @@ export default function MemberDetailsModal({
                 <div style={{ fontWeight: 600 }}>{member.phone}</div>
               </div>
               <div>
+                <div className="member-sub">AADHAAR NUMBER</div>
+                <div style={{ fontWeight: 600 }} className="tabular-nums">
+                  {member.aadhaar_number
+                    ? String(member.aadhaar_number).replace(/(\d{4})(\d{4})(\d{4})/, '$1 $2 $3')
+                    : 'Not Added'}
+                </div>
+              </div>
+              <div>
                 <div className="member-sub">EMAIL</div>
                 <div style={{ fontWeight: 600 }}>{member.email || 'None'}</div>
               </div>

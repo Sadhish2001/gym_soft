@@ -67,14 +67,16 @@ export default function MembersModule({
 
   const handleExport = () => {
     const headers = [
-      'Login ID', 'Full Name', 'Phone', 'Email', 'Plan', 'Status',
+      'Login ID', 'Biometric ID', 'Full Name', 'Phone', 'Aadhaar Number', 'Email', 'Plan', 'Status',
       'Join Date', 'Expiry Date', 'Total Visits', 'Currently Inside',
       'Total Paid', 'Pending Balance'
     ];
     const rows = filteredMembers.map((m) => [
       m.login_id || '',
+      m.biometric_id || '',
       m.full_name,
       m.phone,
+      m.aadhaar_number || '',
       m.email || '',
       m.membership_type,
       getMemberDisplayStatus(m).label,
@@ -111,7 +113,7 @@ export default function MembersModule({
           <Search size={17} className="search-icon" />
           <input
             type="text"
-            placeholder="Search by Member ID, Biometric ID, name, phone, or email..."
+            placeholder="Search by Member ID, Biometric ID, Aadhaar, name, phone, or email..."
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
           />

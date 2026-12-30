@@ -1,6 +1,8 @@
 const db = require('../config/db');
 const bcrypt = require('bcryptjs');
-const { getNextMemberCode } = require('../utils/memberCode');
+const { getNextMemberCode, getNextBiometricId } = require('../utils/memberCode');
+const { insertPaymentRecord } = require('../utils/paymentHelper');
+const { sendPaymentReceiptPdf } = require('../services/whatsappService');
 const { queueUserUpsert, queueUserDelete } = require('../services/admsCommandService');
 const { pushUserNow, deleteUserNow, restrictUserNow, unrestrictUserNow } = require('../services/zkDeviceService');
 const { evaluateAccess } = require('../utils/accessControl');
@@ -31,6 +33,7 @@ const MEMBER_SELECT_SQL = `
     m.full_name,
     m.email,
     m.phone,
+    m.aadhaar_number,
     m.status,
     DATEDIFF(m.expiry_date, CURDATE()) AS days_left,
     CASE
@@ -90,9 +93,9 @@ exports.getMembers = async (req, res) => {
   const queryParams = [];
 
   if (search) {
-    query += ' AND (m.full_name LIKE ? OR m.email LIKE ? OR m.phone LIKE ? OR m.member_code LIKE ? OR m.biometric_id LIKE ? OR u.username LIKE ?)';
+    query += ' AND (m.full_name LIKE ? OR m.email LIKE ? OR m.phone LIKE ? OR m.aadhaar_number LIKE ? OR m.member_code LIKE ? OR m.biometric_id LIKE ? OR u.username LIKE ?)';
     const searchWildcard = `%${search}%`;
-    queryParams.push(searchWildcard, searchWildcard, searchWildcard, searchWildcard, searchWildcard, searchWildcard);
+    queryParams.push(searchWildcard, searchWildcard, searchWildcard, searchWildcard, searchWildcard, searchWildcard, searchWildcard);
   }
 
   if (status) {
@@ -152,18 +155,73 @@ exports.getMemberById = async (req, res) => {
   }
 };
 
+// @route   GET /api/members/next-biometric-id
+// @desc    Preview next sequential auto-generated Biometric ID
+// @access  Private (Owner/Manager)
+exports.getNextBiometricIdPreview = async (req, res) => {
+  try {
+    const nextId = await getNextBiometricId(db);
+    res.json({ next_biometric_id: nextId });
+  } catch (err) {
+    console.error('Get Next Biometric ID Error:', err);
+    res.status(500).json({ message: 'Server error computing next Biometric ID' });
+  }
+};
+
 // @route   POST /api/members
-// @desc    Create a new gym member (staff-managed, linked by optional Biometric ID - no member login created)
+// @desc    Create a new gym member atomically with mandatory Aadhaar, initial payment, and auto-generated Biometric ID
 // @access  Private (Owner/Manager only)
 exports.createMember = async (req, res) => {
-  const { full_name, email, phone, status, join_date, expiry_date, membership_type, biometric_id, apply_admission_fee } = req.body;
+  const {
+    full_name,
+    email,
+    phone,
+    aadhaar_number,
+    status,
+    join_date,
+    expiry_date,
+    membership_type,
+    apply_admission_fee,
+    initial_payment
+  } = req.body;
 
-  if (!full_name || !phone || !join_date || !expiry_date || !membership_type) {
-    return res.status(400).json({ message: 'Please enter all required fields' });
+  if (!full_name || !phone || !aadhaar_number || !join_date || !expiry_date || !membership_type) {
+    return res.status(400).json({ message: 'Please enter all required fields including Aadhaar card number' });
   }
 
   const cleanEmail = email && String(email).trim() ? String(email).trim() : null;
-  const cleanBiometricId = biometric_id && String(biometric_id).trim() ? String(biometric_id).trim() : null;
+  const cleanAadhaar = String(aadhaar_number || '').replace(/[\s-]+/g, '').trim();
+  if (!/^\d{12}$/.test(cleanAadhaar)) {
+    return res.status(400).json({ message: 'Please enter a valid 12-digit Aadhaar card number' });
+  }
+
+  if (!initial_payment || initial_payment.amount_due === undefined || initial_payment.amount_paid === undefined) {
+    return res.status(400).json({ message: 'Initial membership payment is mandatory to register a new member' });
+  }
+
+  const dueNum = Number(initial_payment.amount_due);
+  const paidNum = Number(initial_payment.amount_paid);
+  const admissionNum =
+    initial_payment.admission_fee === '' ||
+    initial_payment.admission_fee === null ||
+    initial_payment.admission_fee === undefined
+      ? 0
+      : Number(initial_payment.admission_fee);
+
+  if (
+    Number.isNaN(dueNum) ||
+    dueNum < 0 ||
+    Number.isNaN(paidNum) ||
+    paidNum < 0 ||
+    Number.isNaN(admissionNum) ||
+    admissionNum < 0
+  ) {
+    return res.status(400).json({ message: 'Payment amounts must be valid non-negative numbers' });
+  }
+
+  if (dueNum > 0 && paidNum <= 0) {
+    return res.status(400).json({ message: 'Please record initial payment amount greater than 0 before registering the member' });
+  }
 
   const connection = await db.getConnection();
   try {
@@ -184,22 +242,21 @@ exports.createMember = async (req, res) => {
       });
     }
 
-    // 2. Check for duplicate biometric_id if provided
-    if (cleanBiometricId) {
-      const [existingBio] = await connection.query(
-        'SELECT id, full_name FROM members WHERE biometric_id = ?',
-        [cleanBiometricId]
-      );
-      if (existingBio.length > 0) {
-        await connection.rollback();
-        return res.status(400).json({
-          message: `Biometric ID "${cleanBiometricId}" is already assigned to ${existingBio[0].full_name}`
-        });
-      }
+    // 2. Check for duplicate aadhaar_number
+    const [existingAadhaar] = await connection.query(
+      'SELECT id, full_name FROM members WHERE aadhaar_number = ?',
+      [cleanAadhaar]
+    );
+    if (existingAadhaar.length > 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        message: `Aadhaar card number is already registered to ${existingAadhaar[0].full_name}`
+      });
     }
 
-    // 3. Generate sequential member_code (A0001..A9999, B0001..Z9999 — members only)
+    // 3. Generate sequential member_code (A0001..Z9999) and auto-generated non-editable Biometric ID (1, 2, 3...)
     const memberCode = await getNextMemberCode(connection);
+    const autoBiometricId = await getNextBiometricId(connection);
 
     // 4. Automatically compute membership status from expiry date unless explicitly provided
     const todayStr = toDateStr(new Date());
@@ -208,53 +265,97 @@ exports.createMember = async (req, res) => {
     const resolvedStatus = status === 'active' || status === 'expired' ? status : computedStatus;
     const applyAdmissionFlag = apply_admission_fee === false || apply_admission_fee === 0 ? 0 : 1;
 
-    // 5. Create member record directly (no member user login needed)
+    // 5. Create member record
     const [memberResult] = await connection.query(
-      'INSERT INTO members (member_code, biometric_id, full_name, email, phone, status, join_date, expiry_date, membership_type, apply_admission_fee, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [memberCode, cleanBiometricId, full_name, cleanEmail, phone, resolvedStatus, join_date, expiry_date, membership_type, applyAdmissionFlag, req.user.id]
+      'INSERT INTO members (member_code, biometric_id, full_name, email, phone, aadhaar_number, status, join_date, expiry_date, membership_type, apply_admission_fee, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [memberCode, autoBiometricId, full_name, cleanEmail, phone, cleanAadhaar, resolvedStatus, join_date, expiry_date, membership_type, applyAdmissionFlag, req.user.id]
     );
+
+    // 6. Record mandatory initial payment atomically inside the same transaction
+    let resolvedPlanName = initial_payment.plan_name;
+    if (!resolvedPlanName) {
+      const [planRows] = await connection.query('SELECT name FROM plans WHERE slug = ? LIMIT 1', [membership_type]);
+      resolvedPlanName = planRows.length > 0 ? planRows[0].name : `${membership_type} Plan`;
+    }
+
+    const { insertId: paymentId, receiptNo } = await insertPaymentRecord(connection, {
+      member_id: memberResult.insertId,
+      plan_slug: initial_payment.plan_slug || membership_type,
+      plan_name: resolvedPlanName,
+      admission_fee: admissionNum,
+      amount_due: dueNum,
+      amount_paid: paidNum,
+      payment_method: initial_payment.payment_method || 'cash',
+      payment_date: initial_payment.payment_date || join_date,
+      due_date: initial_payment.due_date || undefined,
+      period_start: initial_payment.period_start || join_date,
+      period_end: initial_payment.period_end || expiry_date,
+      reference_no: initial_payment.reference_no || undefined,
+      notes: initial_payment.notes || undefined,
+      recorded_by: req.user.id
+    });
 
     await connection.commit();
 
+    const [[createdPayment]] = await db.query(
+      `SELECT p.*, m.full_name, m.phone, m.email, COALESCE(m.member_code, u.username) AS login_id, ur.username AS recorded_by_name
+       FROM payments p
+       JOIN members m ON p.member_id = m.id
+       LEFT JOIN users u ON m.user_id = u.id
+       LEFT JOIN users ur ON p.recorded_by = ur.id
+       WHERE p.id = ?`,
+      [paymentId]
+    );
+
     // Immediately push newly registered member to the biometric machine via TCP 4370 (fall back to ADMS queue only if unreachable)
     let biometric_sync = null;
-    if (cleanBiometricId) {
-      try {
-        const access = evaluateAccess(expiry_date);
-        biometric_sync = await pushUserNow({
-          biometric_id: cleanBiometricId,
-          full_name,
-          restricted: !access.allowed
+    try {
+      const access = evaluateAccess(expiry_date);
+      biometric_sync = await pushUserNow({
+        biometric_id: autoBiometricId,
+        full_name,
+        restricted: !access.allowed
+      });
+      if (!biometric_sync.ok) {
+        biometric_sync.fallback_queued = await queueUserUpsert({
+          member_id: memberResult.insertId,
+          biometric_id: autoBiometricId,
+          full_name
         });
-        if (!biometric_sync.ok) {
-          biometric_sync.fallback_queued = await queueUserUpsert({
-            member_id: memberResult.insertId,
-            biometric_id: cleanBiometricId,
-            full_name
-          });
-        }
-        // If registered with an expiry date already > 5 days past, mark restricted right away (fingerprint stays intact!)
-        if (!access.allowed) {
-          await db.query('UPDATE members SET access_restricted = 1 WHERE id = ?', [memberResult.insertId]);
-        }
-      } catch (syncErr) {
-        console.error('Biometric direct push error on createMember:', syncErr.message);
       }
+      if (!access.allowed) {
+        await db.query('UPDATE members SET access_restricted = 1 WHERE id = ?', [memberResult.insertId]);
+      }
+    } catch (syncErr) {
+      console.error('Biometric direct push error on createMember:', syncErr.message);
+    }
+
+    // Automatically generate PDF receipt and send via WhatsApp (non-blocking)
+    let whatsapp = null;
+    try {
+      whatsapp = await sendPaymentReceiptPdf(createdPayment, { sentBy: req.user.id });
+    } catch (waErr) {
+      console.error('Auto WhatsApp Receipt Error:', waErr.message);
+      whatsapp = { status: 'failed', error: waErr.message };
     }
 
     res.status(201).json({
       id: memberResult.insertId,
       member_code: memberCode,
       login_id: memberCode,
-      biometric_id: cleanBiometricId,
+      biometric_id: autoBiometricId,
       full_name,
       email: cleanEmail,
       phone,
+      aadhaar_number: cleanAadhaar,
       status: resolvedStatus,
       join_date,
       expiry_date,
       membership_type,
       apply_admission_fee: applyAdmissionFlag,
+      receipt_no: receiptNo,
+      payment: createdPayment,
+      whatsapp,
       biometric_sync
     });
 
@@ -263,7 +364,7 @@ exports.createMember = async (req, res) => {
     console.error('Create Member Transaction Error:', err);
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({
-        message: `Duplicate data: ${err.sqlMessage || 'Phone, email, Biometric ID, or Member ID already exists'}`
+        message: `Duplicate data: ${err.sqlMessage || 'Phone, email, Aadhaar number, Biometric ID, or Member ID already exists'}`
       });
     }
     res.status(500).json({
@@ -275,18 +376,21 @@ exports.createMember = async (req, res) => {
 };
 
 // @route   PUT /api/members/:id
-// @desc    Update an existing member's info including Biometric ID
+// @desc    Update an existing member's info (Biometric ID is locked and cannot be edited)
 // @access  Private (Owner/Manager only)
 exports.updateMember = async (req, res) => {
   const memberId = req.params.id;
-  const { full_name, email, phone, status, join_date, expiry_date, membership_type, biometric_id, apply_admission_fee } = req.body;
+  const { full_name, email, phone, aadhaar_number, status, join_date, expiry_date, membership_type, apply_admission_fee } = req.body;
 
   if (!full_name || !phone || !join_date || !expiry_date || !membership_type) {
     return res.status(400).json({ message: 'Please enter all required fields' });
   }
 
   const cleanEmail = email && String(email).trim() ? String(email).trim() : null;
-  const cleanBiometricId = biometric_id && String(biometric_id).trim() ? String(biometric_id).trim() : null;
+  const rawAadhaar = aadhaar_number !== undefined ? String(aadhaar_number || '').replace(/[\s-]+/g, '').trim() : undefined;
+  if (rawAadhaar !== undefined && rawAadhaar !== '' && !/^\d{12}$/.test(rawAadhaar)) {
+    return res.status(400).json({ message: 'Please enter a valid 12-digit Aadhaar card number' });
+  }
 
   const connection = await db.getConnection();
   try {
@@ -299,6 +403,19 @@ exports.updateMember = async (req, res) => {
     }
 
     const member = members[0];
+    const cleanAadhaar =
+      rawAadhaar === undefined
+        ? member.aadhaar_number
+        : rawAadhaar === ''
+          ? member.aadhaar_number
+            ? null
+            : null
+          : rawAadhaar;
+
+    if (member.aadhaar_number && !cleanAadhaar) {
+      await connection.rollback();
+      return res.status(400).json({ message: 'Aadhaar card number is mandatory and cannot be cleared' });
+    }
 
     // Check for duplicate phone or email (excluding this member)
     const [existingMembers] = await connection.query(
@@ -315,16 +432,16 @@ exports.updateMember = async (req, res) => {
       });
     }
 
-    // Check for duplicate biometric_id if provided
-    if (cleanBiometricId) {
-      const [existingBio] = await connection.query(
-        'SELECT id, full_name FROM members WHERE biometric_id = ? AND id != ?',
-        [cleanBiometricId, memberId]
+    // Check for duplicate aadhaar_number if present
+    if (cleanAadhaar) {
+      const [existingAadhaar] = await connection.query(
+        'SELECT id, full_name FROM members WHERE aadhaar_number = ? AND id != ?',
+        [cleanAadhaar, memberId]
       );
-      if (existingBio.length > 0) {
+      if (existingAadhaar.length > 0) {
         await connection.rollback();
         return res.status(400).json({
-          message: `Biometric ID "${cleanBiometricId}" is already assigned to ${existingBio[0].full_name}`
+          message: `Aadhaar card number is already registered to ${existingAadhaar[0].full_name}`
         });
       }
     }
@@ -336,44 +453,40 @@ exports.updateMember = async (req, res) => {
           ? 1
           : 0;
 
+    // Biometric ID is locked & immutable (cannot be modified even by admin)
+    const lockedBiometricId = member.biometric_id;
+
     // Update member details
     await connection.query(
-      'UPDATE members SET full_name = ?, email = ?, phone = ?, status = ?, join_date = ?, expiry_date = ?, membership_type = ?, biometric_id = ?, apply_admission_fee = ?, updated_by = ? WHERE id = ?',
-      [full_name, cleanEmail, phone, status, join_date, expiry_date, membership_type, cleanBiometricId, applyAdmissionFlag, req.user.id, memberId]
+      'UPDATE members SET full_name = ?, email = ?, phone = ?, aadhaar_number = ?, status = ?, join_date = ?, expiry_date = ?, membership_type = ?, apply_admission_fee = ?, updated_by = ? WHERE id = ?',
+      [full_name, cleanEmail, phone, cleanAadhaar, status, join_date, expiry_date, membership_type, applyAdmissionFlag, req.user.id, memberId]
     );
 
     await connection.commit();
 
     // Immediately sync member changes & 5-day grace access lock/unlock via TCP 4370
     try {
-      const oldPin = member.biometric_id ? String(member.biometric_id).trim() : null;
-      if (oldPin && oldPin !== cleanBiometricId) {
-        const delRes = await deleteUserNow({ biometric_id: oldPin });
-        if (!delRes.ok) {
-          await queueUserDelete({ member_id: Number(memberId), biometric_id: oldPin });
-        }
-      }
-      if (cleanBiometricId) {
+      if (lockedBiometricId) {
         const access = evaluateAccess(expiry_date);
-        if (cleanBiometricId !== oldPin || full_name !== member.full_name) {
+        if (full_name !== member.full_name) {
           const upRes = await pushUserNow({
-            biometric_id: cleanBiometricId,
+            biometric_id: lockedBiometricId,
             full_name
           });
           if (!upRes.ok) {
             await queueUserUpsert({
               member_id: Number(memberId),
-              biometric_id: cleanBiometricId,
+              biometric_id: lockedBiometricId,
               full_name
             });
           }
         }
         if (!access.allowed && !member.access_restricted) {
-          await restrictUserNow({ member_id: Number(memberId), biometric_id: cleanBiometricId });
+          await restrictUserNow({ member_id: Number(memberId), biometric_id: lockedBiometricId });
         } else if (access.allowed && member.access_restricted) {
           await unrestrictUserNow({
             member_id: Number(memberId),
-            biometric_id: cleanBiometricId,
+            biometric_id: lockedBiometricId,
             full_name
           });
         }
@@ -385,10 +498,11 @@ exports.updateMember = async (req, res) => {
     res.json({
       id: memberId,
       member_code: member.member_code,
-      biometric_id: cleanBiometricId,
+      biometric_id: lockedBiometricId,
       full_name,
       email: cleanEmail,
       phone,
+      aadhaar_number: cleanAadhaar,
       status,
       join_date,
       expiry_date,
@@ -400,7 +514,7 @@ exports.updateMember = async (req, res) => {
     console.error('Update Member Error:', err);
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({
-        message: `Duplicate data: ${err.sqlMessage || 'Phone, email, or Biometric ID already exists'}`
+        message: `Duplicate data: ${err.sqlMessage || 'Phone, email, or Aadhaar number already exists'}`
       });
     }
     res.status(500).json({

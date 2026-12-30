@@ -220,9 +220,10 @@ const initSchema = async () => {
       // Ignore if members table doesn't exist yet
     }
 
-    // Add member_code, biometric_id, apply_admission_fee, and access_restricted to members
+    // Add member_code, biometric_id, aadhaar_number, apply_admission_fee, and access_restricted to members
     await addColumnIfMissing('members', 'member_code', 'VARCHAR(30) UNIQUE DEFAULT NULL');
     await addColumnIfMissing('members', 'biometric_id', 'VARCHAR(50) UNIQUE DEFAULT NULL');
+    await addColumnIfMissing('members', 'aadhaar_number', 'VARCHAR(20) UNIQUE DEFAULT NULL');
     await addColumnIfMissing('members', 'apply_admission_fee', 'TINYINT(1) NOT NULL DEFAULT 1');
     await addColumnIfMissing('members', 'access_restricted', 'TINYINT(1) NOT NULL DEFAULT 0');
 
@@ -256,6 +257,7 @@ const initSchema = async () => {
 
     // Performance indexes
     await addIndexIfMissing('members', 'idx_members_biometric', 'biometric_id');
+    await addIndexIfMissing('members', 'idx_members_aadhaar', 'aadhaar_number');
     await addIndexIfMissing('checkins', 'idx_checkins_member_out', 'member_id, check_out_time');
     await addIndexIfMissing('checkins', 'idx_checkins_time', 'check_in_time');
     await addIndexIfMissing('biometric_logs', 'idx_biometric_logs_time', 'punch_time');

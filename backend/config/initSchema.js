@@ -309,15 +309,38 @@ const initSchema = async () => {
       'INSERT INTO gym_settings (id, admission_fee) VALUES (1, 0.00) ON DUPLICATE KEY UPDATE id = id'
     );
 
-    // Seed standard plans
-    await db.query(`
-      INSERT INTO plans (slug, name, duration_days, price, description, is_active) VALUES
-        ('monthly', 'Monthly Plan', 30, 1000.00, 'Standard 1-month full gym access', 1),
-        ('quarterly', 'Quarterly Plan', 90, 2700.00, '3-month plan with 10% savings', 1),
-        ('yearly', 'Yearly Plan', 365, 9600.00, 'Annual membership with best value', 1),
-        ('student', 'Student Plan', 30, 700.00, 'Discounted monthly plan for students', 1)
-      ON DUPLICATE KEY UPDATE slug = slug
-    `);
+    // Seed standard default plans (With Cardio & Without Cardio)
+    const defaultPlanSlugs = [
+      'monthly_with_cardio',
+      'quarterly_with_cardio',
+      'half_yearly_with_cardio',
+      'annual_with_cardio',
+      'monthly_without_cardio',
+      'quarterly_without_cardio',
+      'half_yearly_without_cardio',
+      'annual_without_cardio'
+    ];
+    const [[newDefaultsCheck]] = await db.query(
+      'SELECT COUNT(*) AS cnt FROM plans WHERE slug IN (?)',
+      [defaultPlanSlugs]
+    );
+    if ((newDefaultsCheck?.cnt || 0) === 0) {
+      await db.query(
+        "DELETE FROM plans WHERE slug IN ('monthly', 'quarterly', 'yearly', 'student')"
+      );
+      await db.query(`
+        INSERT INTO plans (slug, name, duration_days, price, description, is_active) VALUES
+          ('monthly_with_cardio', 'Monthly · With Cardio', 30, 1500.00, NULL, 1),
+          ('quarterly_with_cardio', 'Quarterly · With Cardio', 90, 3500.00, NULL, 1),
+          ('half_yearly_with_cardio', 'Half Yearly · With Cardio', 180, 6000.00, NULL, 1),
+          ('annual_with_cardio', 'Annual · With Cardio', 365, 8500.00, NULL, 1),
+          ('monthly_without_cardio', 'Monthly · Without Cardio', 30, 1200.00, NULL, 1),
+          ('quarterly_without_cardio', 'Quarterly · Without Cardio', 90, 3000.00, NULL, 1),
+          ('half_yearly_without_cardio', 'Half Yearly · Without Cardio', 180, 5500.00, NULL, 1),
+          ('annual_without_cardio', 'Annual · Without Cardio', 365, 7500.00, NULL, 1)
+        ON DUPLICATE KEY UPDATE slug = slug
+      `);
+    }
 
     // Safely add TCP network columns to existing biometric_devices table
     await addColumnIfMissing('biometric_devices', 'ip_address', 'VARCHAR(45) DEFAULT NULL');

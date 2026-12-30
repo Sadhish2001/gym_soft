@@ -3,15 +3,18 @@ const { COMMANDS } = require('zkteco-js/src/helper/command');
 const { removeTcpHeader } = require('zkteco-js/src/helper/utils');
 const db = require('../config/db');
 const { evaluateAccess } = require('../utils/accessControl');
+const { markCommandsExecuted } = require('./admsCommandService');
 
-const CONNECT_TIMEOUT_MS = 5000;
+const CONNECT_TIMEOUT_MS = 3000;
 const POLL_INTERVAL_MS = 15000;
-const ACCESS_SYNC_INTERVAL_MS = 15000; // Check restricted members every 15s so newly enrolled fingers are backed up & removed right away
+const ACCESS_SYNC_INTERVAL_MS = 15000; // Check pending queue & access restrictions every 15s
 
 const deviceLocks = new Map();
 const lastLogCounts = new Map();
 let pollTimer = null;
 let accessSyncTimer = null;
+let isLogPollRunning = false;
+let isDeviceSyncRunning = false;
 
 const sanitizeName = (name) =>
   String(name || '')
@@ -68,12 +71,31 @@ const withDeviceLock = async (deviceId, fn) => {
   }
 };
 
+const forceDestroyZkSockets = (zk) => {
+  if (!zk) return;
+  try {
+    zk.ztcp?.socket?.destroy();
+  } catch {
+    // Ignore TCP socket destroy error
+  }
+  try {
+    zk.zudp?.socket?.close();
+  } catch {
+    // Ignore UDP socket close error
+  }
+};
+
 const safeDisconnect = async (zk) => {
   if (!zk) return;
   try {
-    await zk.disconnect();
+    await Promise.race([
+      zk.disconnect(),
+      new Promise((resolve) => setTimeout(resolve, 1500))
+    ]);
   } catch {
     // Ignore close errors
+  } finally {
+    forceDestroyZkSockets(zk);
   }
 };
 
@@ -81,14 +103,43 @@ const withZkSession = async (device, fn) => {
   return withDeviceLock(device.id, async () => {
     const port = parseInt(device.tcp_port, 10) || 4370;
     const zk = new Zkteco(device.ip_address, port, CONNECT_TIMEOUT_MS, port);
+    let connectTimer = null;
+    let connected = false;
     try {
-      await zk.createSocket(
-        () => {},
-        () => {}
-      );
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const fail = (err) => {
+          if (settled) return;
+          settled = true;
+          if (connectTimer) clearTimeout(connectTimer);
+          forceDestroyZkSockets(zk);
+          reject(err || new Error(`Failed connecting to ${device.ip_address}:${port}`));
+        };
+        connectTimer = setTimeout(() => {
+          fail(new Error(`ETIMEDOUT connecting to ${device.ip_address}:${port} (${CONNECT_TIMEOUT_MS}ms)`));
+        }, CONNECT_TIMEOUT_MS);
+
+        zk.createSocket(
+          (err) => fail(err || new Error('Biometric socket error')),
+          () => {}
+        )
+          .then(() => {
+            if (settled) return;
+            settled = true;
+            if (connectTimer) clearTimeout(connectTimer);
+            connected = true;
+            resolve();
+          })
+          .catch(fail);
+      });
       return await fn(zk);
     } finally {
-      await safeDisconnect(zk);
+      if (connectTimer) clearTimeout(connectTimer);
+      if (connected) {
+        await safeDisconnect(zk);
+      } else {
+        forceDestroyZkSockets(zk);
+      }
     }
   });
 };
@@ -181,6 +232,7 @@ const pushUserNow = async ({ biometric_id, full_name, restricted = false, serial
         }
 
         await db.query('UPDATE biometric_devices SET last_sync_at = NOW() WHERE id = ?', [device.id]);
+        await markCommandsExecuted({ device_id: device.serial_number, biometric_id: userid });
 
         return {
           ok: true,
@@ -245,6 +297,7 @@ const deleteUserNow = async ({ biometric_id, serial_number = null }) => {
           // Ignore optional refresh failure
         }
         await db.query('UPDATE biometric_devices SET last_sync_at = NOW() WHERE id = ?', [device.id]);
+        await markCommandsExecuted({ device_id: device.serial_number, biometric_id: userid });
         return { ok: true, device_id: device.serial_number, action: 'deleted', uid: existing.uid, biometric_id: userid };
       });
       console.log(`🗑️ Biometric TCP [${device.serial_number}] ${outcome.action} PIN=${userid}`);
@@ -546,6 +599,7 @@ const unrestrictUserNow = async ({ member_id = null, biometric_id, full_name = '
         }
 
         await db.query('UPDATE biometric_devices SET last_sync_at = NOW() WHERE id = ?', [device.id]);
+        await markCommandsExecuted({ device_id: device.serial_number, biometric_id: userid });
 
         return {
           ok: true,
@@ -576,41 +630,263 @@ const unrestrictUserNow = async ({ member_id = null, biometric_id, full_name = '
 };
 
 /**
- * Enforces the 5-day grace period across all members linked to a Biometric ID:
- *  - > 5 days past expiry -> restrictUserNow (back up & remove fingerprint so door won't open)
- *  - active or within 5-day grace -> unrestrictUserNow (restore fingerprint if previously restricted)
+ * Runs a single-session sync per active TCP biometric device:
+ *  1. Flushes any pending queued commands (created while power/device was offline).
+ *  2. Pushes any active/registered members missing from the machine.
+ *  3. Enforces the 5-day grace period (restrict expired >5d, restore renewed active members).
+ * Fails fast in <= 3s if the device is powered off without clogging other requests.
  */
 const syncAccessRestrictions = async () => {
+  if (isDeviceSyncRunning) return;
+  isDeviceSyncRunning = true;
+
   try {
+    const devices = await getActiveTcpDevices();
+    if (devices.length === 0) return;
+
     const [members] = await db.query(
       "SELECT id, full_name, biometric_id, expiry_date, status, access_restricted FROM members WHERE biometric_id IS NOT NULL AND biometric_id != ''"
     );
-
+    const memberByPin = new Map();
     for (const m of members) {
-      const access = evaluateAccess(m.expiry_date);
-      if (!access.allowed) {
-        // Always check restricted members so fingerprints newly enrolled on the machine are also backed up & removed
-        await restrictUserNow({ member_id: m.id, biometric_id: m.biometric_id, full_name: m.full_name });
-      } else if (access.allowed && m.access_restricted) {
-        await unrestrictUserNow({
-          member_id: m.id,
-          biometric_id: m.biometric_id,
-          full_name: m.full_name
+      const pin = sanitizeUserId(m.biometric_id);
+      if (pin) memberByPin.set(pin, m);
+    }
+
+    for (const device of devices) {
+      try {
+        await withZkSession(device, async (zk) => {
+          const usersRes = await zk.getUsers();
+          const deviceUsers = Array.isArray(usersRes?.data) ? usersRes.data : [];
+          const deviceUserByPin = new Map();
+          const usedUids = new Set();
+          for (const u of deviceUsers) {
+            const uPin = String(u.userId || '').trim();
+            if (uPin) deviceUserByPin.set(uPin, u);
+            if (u.uid) usedUids.add(Number(u.uid));
+          }
+
+          let nextFreeUid = 1;
+          const allocUid = () => {
+            while (usedUids.has(nextFreeUid)) nextFreeUid += 1;
+            usedUids.add(nextFreeUid);
+            return nextFreeUid;
+          };
+
+          let mutated = false;
+
+          // 1. Flush queued offline commands (USER_UPDATE / USER_DELETE)
+          const [pendingCmds] = await db.query(
+            "SELECT * FROM biometric_commands WHERE device_id = ? AND status = 'pending' ORDER BY id ASC",
+            [device.serial_number]
+          );
+
+          const pendingDeletePins = new Set();
+          for (const cmd of pendingCmds) {
+            const pin = sanitizeUserId(cmd.biometric_id);
+            if (!pin) {
+              await db.query(
+                "UPDATE biometric_commands SET status = 'failed', return_code = 'INVALID_PIN', completed_at = NOW() WHERE id = ?",
+                [cmd.id]
+              );
+              continue;
+            }
+
+            if (cmd.command_type === 'USER_DELETE') {
+              pendingDeletePins.add(pin);
+              const existing = deviceUserByPin.get(pin);
+              if (existing) {
+                await zk.deleteUser(existing.uid);
+                deviceUserByPin.delete(pin);
+                usedUids.delete(Number(existing.uid));
+                mutated = true;
+              }
+              await db.query(
+                "UPDATE biometric_commands SET status = 'executed', return_code = 'TCP_OK', completed_at = NOW() WHERE id = ?",
+                [cmd.id]
+              );
+              console.log(`🗑️ Biometric TCP [${device.serial_number}] synced queued DELETE PIN=${pin}`);
+            } else {
+              const member = memberByPin.get(pin);
+              const access = member ? evaluateAccess(member.expiry_date) : { allowed: true };
+              const restricted = !access.allowed;
+              const existing = deviceUserByPin.get(pin);
+              const uid = existing ? existing.uid : allocUid();
+              const nameMatch = /Name=([^\t\r\n]+)/.exec(String(cmd.command_text || ''));
+              const fallbackName = nameMatch ? nameMatch[1] : `Member ${pin}`;
+              const displayName = member?.full_name || fallbackName;
+
+              await writeUserPacket(zk, {
+                uid,
+                role: existing?.role || 0,
+                password: existing?.password || '',
+                name: displayName,
+                cardno: existing?.cardno || 0,
+                userid: pin,
+                restricted
+              });
+
+              deviceUserByPin.set(pin, {
+                uid,
+                userId: pin,
+                name: sanitizeName(displayName),
+                role: restricted ? ((existing?.role || 0) | 1) : ((existing?.role || 0) & ~1)
+              });
+              mutated = true;
+
+              if (member && restricted && !member.access_restricted) {
+                await db.query('UPDATE members SET access_restricted = 1 WHERE id = ?', [member.id]);
+              }
+              await db.query(
+                "UPDATE biometric_commands SET status = 'executed', return_code = 'TCP_OK', completed_at = NOW() WHERE id = ?",
+                [cmd.id]
+              );
+              console.log(`✅ Biometric TCP [${device.serial_number}] synced queued USER PIN=${pin} ("${displayName}")`);
+            }
+          }
+
+          // 2. Push any software member missing on the machine & enforce access restrictions
+          for (const m of members) {
+            const pin = sanitizeUserId(m.biometric_id);
+            if (!pin || pendingDeletePins.has(pin)) continue;
+
+            const access = evaluateAccess(m.expiry_date);
+            if (access.state !== 'active' && m.status === 'active') {
+              await db.query("UPDATE members SET status = 'expired' WHERE id = ?", [m.id]);
+            }
+
+            let existing = deviceUserByPin.get(pin);
+
+            // Push missing member automatically (e.g. newly connected machine or created while offline)
+            if (!existing) {
+              const uid = allocUid();
+              await writeUserPacket(zk, {
+                uid,
+                role: 0,
+                password: '',
+                name: m.full_name,
+                cardno: 0,
+                userid: pin,
+                restricted: !access.allowed
+              });
+              existing = {
+                uid,
+                userId: pin,
+                name: sanitizeName(m.full_name),
+                role: !access.allowed ? 1 : 0
+              };
+              deviceUserByPin.set(pin, existing);
+              mutated = true;
+              console.log(`✅ Biometric TCP [${device.serial_number}] reconciled missing member PIN=${pin} ("${m.full_name}")`);
+              if (!access.allowed && !m.access_restricted) {
+                await db.query('UPDATE members SET access_restricted = 1 WHERE id = ?', [m.id]);
+              }
+            }
+
+            // Enforce restriction (>5d expired) -> back up & delete fingerprint templates from machine
+            if (!access.allowed) {
+              let backedUp = 0;
+              let removed = 0;
+              for (let f = 0; f < 10; f += 1) {
+                const rawTpl = await readUserFingerprint(zk, existing.uid, f);
+                if (!rawTpl) continue;
+                await db.query(
+                  `INSERT INTO biometric_templates (member_id, biometric_id, finger_id, template_size, template_data, device_id)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON DUPLICATE KEY UPDATE
+                     member_id = VALUES(member_id),
+                     template_size = VALUES(template_size),
+                     template_data = VALUES(template_data),
+                     device_id = VALUES(device_id),
+                     updated_at = NOW()`,
+                  [m.id, pin, f, rawTpl.length, rawTpl, device.serial_number]
+                );
+                backedUp += 1;
+                await deleteUserFingerprint(zk, existing.uid, f);
+                removed += 1;
+              }
+              if (removed > 0 || (existing.role & 1) === 0) {
+                await writeUserPacket(zk, {
+                  uid: existing.uid,
+                  role: existing.role || 0,
+                  password: existing.password || '',
+                  name: m.full_name || existing.name || `Member ${pin}`,
+                  cardno: existing.cardno || 0,
+                  userid: pin,
+                  restricted: true
+                });
+                mutated = true;
+              }
+              if (!m.access_restricted) {
+                await db.query('UPDATE members SET access_restricted = 1 WHERE id = ?', [m.id]);
+              }
+              if (removed > 0 || backedUp > 0) {
+                console.log(`🔒 Biometric TCP [${device.serial_number}] restricted PIN=${pin} (backed_up=${backedUp}, removed=${removed})`);
+              }
+            } else if (access.allowed && m.access_restricted) {
+              // Restore renewed member + saved fingerprint templates
+              await writeUserPacket(zk, {
+                uid: existing.uid,
+                role: existing.role || 0,
+                password: existing.password || '',
+                name: m.full_name || existing.name || `Member ${pin}`,
+                cardno: existing.cardno || 0,
+                userid: pin,
+                restricted: false
+              });
+              const [savedTemplates] = await db.query(
+                'SELECT finger_id, template_data FROM biometric_templates WHERE biometric_id = ? ORDER BY finger_id ASC',
+                [pin]
+              );
+              let restored = 0;
+              for (const row of savedTemplates) {
+                const rawTpl = Buffer.isBuffer(row.template_data) ? row.template_data : Buffer.from(row.template_data);
+                if (rawTpl.length === 0) continue;
+                await writeUserFingerprint(zk, existing.uid, Number(row.finger_id), rawTpl);
+                restored += 1;
+              }
+              mutated = true;
+              await db.query('UPDATE members SET access_restricted = 0 WHERE id = ?', [m.id]);
+              console.log(`🔓 Biometric TCP [${device.serial_number}] restored PIN=${pin} (restored_templates=${restored})`);
+            }
+          }
+
+          if (mutated) {
+            try {
+              await zk.ztcp.executeCmd(COMMANDS.CMD_REFRESHDATA, '');
+            } catch {
+              // Optional refresh
+            }
+          }
+
+          await db.query('UPDATE biometric_devices SET last_sync_at = NOW() WHERE id = ?', [device.id]);
         });
-      }
-      if (access.state !== 'active' && m.status === 'active') {
-        await db.query("UPDATE members SET status = 'expired' WHERE id = ?", [m.id]);
+      } catch {
+        // Device offline / electricity off — pending commands stay safely queued in biometric_commands for the next tick
       }
     }
   } catch (err) {
-    console.warn('⚠️ Biometric access restriction sweep skipped:', err.message);
+    console.warn('⚠️ Biometric device sync sweep skipped:', err.message);
+  } finally {
+    isDeviceSyncRunning = false;
   }
+};
+
+/**
+ * Triggers a non-blocking background sync pass without waiting on HTTP requests.
+ */
+const triggerBackgroundSync = () => {
+  setImmediate(() => {
+    syncAccessRestrictions().catch(() => {});
+  });
 };
 
 const startAutoPoll = (processBiometricPunch) => {
   if (pollTimer) return;
 
   const tick = async () => {
+    if (isLogPollRunning) return;
+    isLogPollRunning = true;
     try {
       const devices = await getActiveTcpDevices();
       for (const device of devices) {
@@ -620,12 +896,14 @@ const startAutoPoll = (processBiometricPunch) => {
           if (result.processed > 0) {
             console.log(`✅ Biometric TCP [${device.serial_number}] auto-synced ${result.processed} new punch(es).`);
           }
-        } catch (err) {
+        } catch {
           // Silently skip transient offline polls to keep logs clean
         }
       }
     } catch {
       // Ignore DB startup glitches
+    } finally {
+      isLogPollRunning = false;
     }
   };
 
@@ -633,7 +911,7 @@ const startAutoPoll = (processBiometricPunch) => {
   setTimeout(syncAccessRestrictions, 5000);
   pollTimer = setInterval(tick, POLL_INTERVAL_MS);
   accessSyncTimer = setInterval(syncAccessRestrictions, ACCESS_SYNC_INTERVAL_MS);
-  console.log(`🔄 Biometric TCP auto-sync started (polling logs & enforcing restricted fingerprints every ${POLL_INTERVAL_MS / 1000}s on port 4370).`);
+  console.log(`🔄 Biometric TCP auto-sync started (polling logs, queued members & restrictions every ${POLL_INTERVAL_MS / 1000}s on port 4370).`);
 };
 
 module.exports = {
@@ -642,6 +920,7 @@ module.exports = {
   restrictUserNow,
   unrestrictUserNow,
   syncAccessRestrictions,
+  triggerBackgroundSync,
   syncDeviceLogs,
   getDeviceUsers,
   startAutoPoll

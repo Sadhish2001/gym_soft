@@ -1,7 +1,8 @@
 const db = require('../config/db');
 const { buildReceiptPdfBuffer } = require('../utils/pdfGenerator');
 const { sendPaymentReceiptPdf, getSettings } = require('../services/whatsappService');
-const { unrestrictUserNow } = require('../services/zkDeviceService');
+const { queueUserUpsert } = require('../services/admsCommandService');
+const { triggerBackgroundSync } = require('../services/zkDeviceService');
 const {
   toDateStr,
   computePaymentStatus,
@@ -562,13 +563,15 @@ exports.createPayment = async (req, res) => {
 
     await connection.commit();
 
-    // If renewing a previously restricted member, automatically restore their fingerprint on the biometric machine!
-    if (renew_membership && period_end && member.biometric_id && member.access_restricted) {
-      unrestrictUserNow({
+    // If renewing a member with Biometric ID, queue sync & trigger non-blocking background unlock/restore
+    if (renew_membership && period_end && member.biometric_id) {
+      queueUserUpsert({
         member_id: member.id,
         biometric_id: member.biometric_id,
         full_name: member.full_name
-      }).catch((err) => console.error('Biometric auto-restore on renewal error:', err.message));
+      })
+        .then(() => triggerBackgroundSync())
+        .catch((err) => console.error('Biometric auto-restore queue error on renewal:', err.message));
     }
 
     const [[created]] = await db.query(

@@ -287,16 +287,24 @@ export default function Dashboard() {
         };
       }
 
-      const res = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify(memberPayload)
-      });
+      const controller = new AbortController();
+      const reqTimer = setTimeout(() => controller.abort(), 15000);
+      let res;
+      try {
+        res = await fetch(url, {
+          method,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify(memberPayload),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(reqTimer);
+      }
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         triggerNotification('danger', data.message || 'Failed to save member');
         return;
@@ -306,13 +314,16 @@ export default function Dashboard() {
         const waStatus = data.whatsapp?.status;
         const waNote =
           waStatus === 'sent'
-            ? ' • PDF sent automatically on WhatsApp!'
+            ? ' • PDF sent on WhatsApp!'
             : waStatus === 'failed'
               ? ' • Link WhatsApp QR to auto-send PDF.'
               : '';
+        const bioNote = data.biometric_sync?.queued
+          ? ` • Biometric ID ${data.biometric_id} synced/queued`
+          : '';
         triggerNotification(
           'success',
-          `Member registered (${data.login_id} • BIO: ${data.biometric_id}) & receipt ${data.payment?.receipt_no || ''} saved${waNote}`
+          `Member registered (${data.login_id}) & receipt ${data.payment?.receipt_no || ''} saved${bioNote}${waNote}`
         );
         setPaymentRefreshKey((k) => k + 1);
         if (data.payment) {

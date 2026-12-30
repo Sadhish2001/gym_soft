@@ -4,7 +4,7 @@ const { getNextMemberCode, getNextBiometricId } = require('../utils/memberCode')
 const { insertPaymentRecord } = require('../utils/paymentHelper');
 const { sendPaymentReceiptPdf } = require('../services/whatsappService');
 const { queueUserUpsert, queueUserDelete } = require('../services/admsCommandService');
-const { pushUserNow, deleteUserNow, restrictUserNow, unrestrictUserNow } = require('../services/zkDeviceService');
+const { triggerBackgroundSync } = require('../services/zkDeviceService');
 const { evaluateAccess } = require('../utils/accessControl');
 
 const autoUpdateExpiredMembers = async () => {
@@ -307,33 +307,37 @@ exports.createMember = async (req, res) => {
       [paymentId]
     );
 
-    // Immediately push newly registered member to the biometric machine via TCP 4370 (fall back to ADMS queue only if unreachable)
-    let biometric_sync = null;
+    // Always queue biometric sync in DB first so offline/power-off never blocks registration;
+    // background sync pushes immediately if online or auto-syncs as soon as device turns on.
+    let biometric_sync = { queued: false, biometric_id: autoBiometricId };
     try {
       const access = evaluateAccess(expiry_date);
-      biometric_sync = await pushUserNow({
+      const queued = await queueUserUpsert({
+        member_id: memberResult.insertId,
         biometric_id: autoBiometricId,
-        full_name,
-        restricted: !access.allowed
+        full_name
       });
-      if (!biometric_sync.ok) {
-        biometric_sync.fallback_queued = await queueUserUpsert({
-          member_id: memberResult.insertId,
-          biometric_id: autoBiometricId,
-          full_name
-        });
-      }
       if (!access.allowed) {
         await db.query('UPDATE members SET access_restricted = 1 WHERE id = ?', [memberResult.insertId]);
       }
+      biometric_sync = {
+        queued: true,
+        status: 'pending',
+        biometric_id: autoBiometricId,
+        commands: queued
+      };
+      triggerBackgroundSync();
     } catch (syncErr) {
-      console.error('Biometric direct push error on createMember:', syncErr.message);
+      console.error('Biometric queue error on createMember:', syncErr.message);
     }
 
-    // Automatically generate PDF receipt and send via WhatsApp (non-blocking)
+    // Automatically generate PDF receipt and send via WhatsApp (non-blocking with 5s cap)
     let whatsapp = null;
     try {
-      whatsapp = await sendPaymentReceiptPdf(createdPayment, { sentBy: req.user.id });
+      whatsapp = await Promise.race([
+        sendPaymentReceiptPdf(createdPayment, { sentBy: req.user.id }),
+        new Promise((resolve) => setTimeout(() => resolve({ status: 'pending_background' }), 5000))
+      ]);
     } catch (waErr) {
       console.error('Auto WhatsApp Receipt Error:', waErr.message);
       whatsapp = { status: 'failed', error: waErr.message };
@@ -464,35 +468,18 @@ exports.updateMember = async (req, res) => {
 
     await connection.commit();
 
-    // Immediately sync member changes & 5-day grace access lock/unlock via TCP 4370
+    // Queue member sync & 5-day grace access lock/unlock without blocking HTTP response
     try {
       if (lockedBiometricId) {
-        const access = evaluateAccess(expiry_date);
-        if (full_name !== member.full_name) {
-          const upRes = await pushUserNow({
-            biometric_id: lockedBiometricId,
-            full_name
-          });
-          if (!upRes.ok) {
-            await queueUserUpsert({
-              member_id: Number(memberId),
-              biometric_id: lockedBiometricId,
-              full_name
-            });
-          }
-        }
-        if (!access.allowed && !member.access_restricted) {
-          await restrictUserNow({ member_id: Number(memberId), biometric_id: lockedBiometricId });
-        } else if (access.allowed && member.access_restricted) {
-          await unrestrictUserNow({
-            member_id: Number(memberId),
-            biometric_id: lockedBiometricId,
-            full_name
-          });
-        }
+        await queueUserUpsert({
+          member_id: Number(memberId),
+          biometric_id: lockedBiometricId,
+          full_name
+        });
+        triggerBackgroundSync();
       }
     } catch (syncErr) {
-      console.error('Biometric sync error on updateMember:', syncErr.message);
+      console.error('Biometric sync queue error on updateMember:', syncErr.message);
     }
 
     res.json({
@@ -561,12 +548,10 @@ exports.deleteMember = async (req, res) => {
 
     if (member.biometric_id) {
       try {
-        const delRes = await deleteUserNow({ biometric_id: member.biometric_id });
-        if (!delRes.ok) {
-          await queueUserDelete({ member_id: null, biometric_id: member.biometric_id });
-        }
+        await queueUserDelete({ member_id: null, biometric_id: member.biometric_id });
+        triggerBackgroundSync();
       } catch (syncErr) {
-        console.error('Biometric delete error on deleteMember:', syncErr.message);
+        console.error('Biometric delete queue error on deleteMember:', syncErr.message);
       }
     }
 

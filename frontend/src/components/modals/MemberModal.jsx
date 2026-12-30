@@ -8,6 +8,12 @@ import {
   formatCurrency
 } from '../../utils/formatters';
 
+const sanitizeAmountInput = (val) => {
+  const cleaned = String(val ?? '').replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  return parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
+};
+
 const computeInitialFees = (plan, useAdmission, globalAdmissionFee) => {
   const planPrice = plan ? Number(plan.price || 0) : 1000;
   const globalAdm = Number(globalAdmissionFee || 0);
@@ -478,24 +484,28 @@ export default function MemberModal({
                   </label>
                   <input
                     id="initDue"
-                    type="number"
-                    min="0"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     required
                     value={formData.amount_due}
-                    onChange={(e) => setFormData((p) => ({ ...p, amount_due: e.target.value }))}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, amount_due: sanitizeAmountInput(e.target.value) }))
+                    }
+                    placeholder="Enter amount due"
                   />
                 </div>
                 <div className="form-group">
                   <label htmlFor="initPaid">Amount Paid Now *</label>
                   <input
                     id="initPaid"
-                    type="number"
-                    min={Number(formData.amount_due) > 0 ? '0.01' : '0'}
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     required
                     value={formData.amount_paid}
-                    onChange={(e) => setFormData((p) => ({ ...p, amount_paid: e.target.value }))}
+                    onChange={(e) =>
+                      setFormData((p) => ({ ...p, amount_paid: sanitizeAmountInput(e.target.value) }))
+                    }
+                    placeholder="Enter amount paid"
                   />
                 </div>
               </div>

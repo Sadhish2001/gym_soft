@@ -23,6 +23,11 @@ const ICON_PATHS = {
   rupee: 'M5 4h14M5 9h14M7 4c9 0 9 10 0 10l8 7',
   check: 'M4 12l5 5L20 6',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
+  photo: 'M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1M3 17l6-6 4 4 3-3 5 5M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0',
+  weight: 'M2 10v4M5 7v10M8 5v14M8 12h8M16 5v14M19 7v10M22 10v4',
+  save: 'M4 3h12l5 5v12q0 1-1 1H4q-1 0-1-1V4q0-1 1-1M7 3v6h9V3M7 21v-8h10v8',
+  edit: 'M14 5l4 4M5 14l-1 5 5-1L21 6 17 2zM20 13v6q0 2-2 2H5q-3 0-3-3V6q0-2 2-2h6',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
 };
 
 export default function StudioIcon({ name, size = 20, className, strokeWidth = 1.75 }) {

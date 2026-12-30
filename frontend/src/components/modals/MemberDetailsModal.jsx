@@ -148,7 +148,7 @@ export default function MemberDetailsModal({
               </div>
             </div>
             <div className="info-box" style={{
-              background: paymentSummary.totalPending > 0 ? 'var(--danger-bg)' : '#f8fafc',
+              background: paymentSummary.totalPending > 0 ? 'var(--danger-bg)' : 'var(--bg-tertiary)',
               borderColor: paymentSummary.totalPending > 0 ? 'var(--danger-border)' : 'var(--glass-border)'
             }}>
               <div className="member-sub">BALANCE DUE</div>

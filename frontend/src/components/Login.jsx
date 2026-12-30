@@ -1,7 +1,7 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
-import { Dumbbell, User, Lock, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { User, Lock, Loader2, AlertCircle, Eye, EyeOff } from 'lucide-react';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -39,10 +39,12 @@ export default function Login() {
     <div className="auth-wrapper">
       <div className="auth-card">
         <div className="auth-header">
-          <div className="auth-logo-mark">
-            <Dumbbell size={26} />
-          </div>
-          <div className="auth-logo">FLEXTRACK</div>
+          <img
+            src="/logo.jpg"
+            alt="UniversalFitness Studio Logo"
+            className="brand-logo-img auth-logo-img"
+          />
+          <div className="auth-logo">UniversalFitness Studio</div>
           <p className="auth-subtitle">Admin &amp; Manager Console • Biometric Attendance</p>
         </div>
 

@@ -324,7 +324,7 @@ export default function MemberModal({
               style={{
                 marginTop: '6px',
                 marginBottom: '12px',
-                background: formData.apply_admission_fee && globalAdmissionFee > 0 ? 'var(--primary-light)' : '#f8fafc',
+                background: formData.apply_admission_fee && globalAdmissionFee > 0 ? 'var(--primary-light)' : 'var(--bg-tertiary)',
                 borderColor: formData.apply_admission_fee && globalAdmissionFee > 0 ? 'var(--primary-border)' : 'var(--glass-border)'
               }}
             >

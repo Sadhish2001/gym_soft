@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Dumbbell,
   LayoutDashboard,
   Users,
   Layers,
@@ -60,12 +59,14 @@ export default function Sidebar({
       <div className={`sidebar-backdrop ${isOpen ? 'open' : ''}`} onClick={onClose} />
       <aside className={`sidebar ${isOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
-          <div className="brand-icon">
-            <Dumbbell size={20} />
-          </div>
-          <div className="brand-text" style={{ flex: 1 }}>
-            <h2>FLEXTRACK</h2>
-            <span>Gym Management</span>
+          <img
+            src="/logo.jpg"
+            alt="UniversalFitness Studio"
+            className="brand-logo-img sidebar-logo-img"
+          />
+          <div className="brand-text" style={{ flex: 1, minWidth: 0 }}>
+            <h2>UniversalFitness</h2>
+            <span>Studio • Gym Management</span>
           </div>
           {isOpen && (
             <button onClick={onClose} className="close-btn mobile-menu-btn" aria-label="Close menu">

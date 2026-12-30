@@ -1,4 +1,4 @@
--- Database initialization script for Gym Management Software (FlexTrack)
+-- Database initialization script for UniversalFitness Studio Gym Management Software
 -- Staff-Only RBAC (Owner & Manager) + Biometric Attendance Automation + Payment Modules
 
 CREATE DATABASE IF NOT EXISTS gym_db;
@@ -141,7 +141,7 @@ CREATE TABLE IF NOT EXISTS payments (
 CREATE TABLE IF NOT EXISTS whatsapp_settings (
     id INT PRIMARY KEY DEFAULT 1,
     provider ENUM('qr_web', 'meta_cloud', 'webhook', 'manual') NOT NULL DEFAULT 'qr_web',
-    gym_name VARCHAR(120) NOT NULL DEFAULT 'FlexTrack Gym',
+    gym_name VARCHAR(120) NOT NULL DEFAULT 'UniversalFitness Studio',
     default_country_code VARCHAR(10) NOT NULL DEFAULT '91',
     auto_send_expiry TINYINT(1) NOT NULL DEFAULT 1,
     expiry_reminder_days INT NOT NULL DEFAULT 5,
@@ -193,7 +193,7 @@ INSERT INTO whatsapp_settings (
     auto_send_expiry, expiry_reminder_days, reminder_send_time, auto_send_receipt,
     expiry_message_template, receipt_message_template
 ) VALUES (
-    1, 'qr_web', 'FlexTrack Gym', '91',
+    1, 'qr_web', 'UniversalFitness Studio', '91',
     1, 5, '12:00', 1,
     'Hello {name}, friendly reminder from {gym_name}: your {plan} membership expires on {expiry_date} ({days_left} day(s) remaining). Please renew to continue uninterrupted workouts!',
     'Hello {name}, thank you for your payment at {gym_name}! Receipt: {receipt_no} | Plan: {plan} | Paid: Rs. {amount_paid} | Balance: Rs. {balance_due}. Your PDF receipt is attached.'

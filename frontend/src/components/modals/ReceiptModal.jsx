@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Printer, Dumbbell, Download, MessageCircle } from 'lucide-react';
+import { X, Printer, Download, MessageCircle } from 'lucide-react';
 import { formatCurrency, formatDate, formatMethodLabel, downloadPdfWithAuth } from '../../utils/formatters';
 
 export default function ReceiptModal({ isOpen, payment, token, API_URL, notify, onClose }) {
@@ -62,13 +62,15 @@ export default function ReceiptModal({ isOpen, payment, token, API_URL, notify, 
         </div>
 
         <div className="receipt-sheet printable-receipt">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div className="brand-icon" style={{ width: '36px', height: '36px' }}>
-                <Dumbbell size={18} />
-              </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', borderBottom: '1px solid var(--glass-border)', paddingBottom: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <img
+                src="/logo.jpg"
+                alt="UniversalFitness Studio"
+                className="brand-logo-img receipt-logo-img"
+              />
               <div>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 800 }}>FLEXTRACK GYM</h3>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary)' }}>UNIVERSALFITNESS STUDIO</h3>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Official Payment Receipt</div>
               </div>
             </div>
@@ -132,7 +134,7 @@ export default function ReceiptModal({ isOpen, payment, token, API_URL, notify, 
             </tbody>
           </table>
 
-          <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.9rem' }}>
+          <div style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.9rem' }}>
             {admFee > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Total Amount Due</span>
@@ -152,7 +154,7 @@ export default function ReceiptModal({ isOpen, payment, token, API_URL, notify, 
           </div>
 
           {payment.notes && (
-            <div style={{ marginTop: '14px', fontSize: '0.8rem', color: 'var(--text-muted)', background: '#f8fafc', padding: '10px', borderRadius: '6px' }}>
+            <div style={{ marginTop: '14px', fontSize: '0.8rem', color: 'var(--text-muted)', background: 'var(--bg-tertiary)', padding: '10px', borderRadius: '6px' }}>
               <strong>Note:</strong> {payment.notes}
             </div>
           )}

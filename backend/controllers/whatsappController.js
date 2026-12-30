@@ -97,7 +97,7 @@ exports.updateWhatsAppSettings = async (req, res) => {
   try {
     const {
       provider = 'qr_web',
-      gym_name = 'FlexTrack Gym',
+      gym_name = 'UniversalFitness Studio',
       default_country_code = '91',
       auto_send_expiry = true,
       expiry_reminder_days = 5,
@@ -147,7 +147,7 @@ exports.updateWhatsAppSettings = async (req, res) => {
          receipt_message_template = VALUES(receipt_message_template)`,
       [
         cleanProvider,
-        String(gym_name).trim() || 'FlexTrack Gym',
+        String(gym_name).trim() || 'UniversalFitness Studio',
         String(default_country_code).replace(/\D/g, '') || '91',
         auto_send_expiry ? 1 : 0,
         cleanDays,
@@ -231,7 +231,7 @@ exports.getExpiringMembersForReminder = async (req, res) => {
         settings.expiry_message_template || DEFAULT_SETTINGS.expiry_message_template,
         {
           name: m.full_name,
-          gym_name: settings.gym_name || 'FlexTrack Gym',
+          gym_name: settings.gym_name || 'UniversalFitness Studio',
           plan: planLabel,
           expiry_date: formatDisplayDate(m.expiry_date),
           days_left: Math.max(0, Number(m.days_left))
@@ -392,7 +392,7 @@ exports.sendTestMessage = async (req, res) => {
       settings,
       rawPhone: phone,
       messageType: 'test',
-      messageBody: `Test message from ${settings.gym_name || 'FlexTrack Gym'} — WhatsApp automation is connected successfully!`,
+      messageBody: `Test message from ${settings.gym_name || 'UniversalFitness Studio'} — WhatsApp automation is connected successfully!`,
       sentBy: req.user.id
     });
     res.status(result.status === 'failed' ? 400 : 200).json({

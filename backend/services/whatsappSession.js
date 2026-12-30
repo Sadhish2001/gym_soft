@@ -207,7 +207,7 @@ const startConnection = async ({ resetIfStuck = false, forPairingCode = false } 
           state.status = 'qr';
           state.lastError = null;
           touch();
-          console.log('📱 WhatsApp QR code ready — scan in FlexTrack → WhatsApp.');
+          console.log('📱 WhatsApp QR code ready — scan in UniversalFitness Studio → WhatsApp.');
         } catch (err) {
           state.lastError = `Failed to render QR: ${err.message}`;
           touch();

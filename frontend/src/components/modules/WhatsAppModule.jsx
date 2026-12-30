@@ -36,7 +36,7 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
   const [logs, setLogs] = useState([]);
   const [settings, setSettings] = useState({
     provider: 'manual',
-    gym_name: 'FlexTrack Gym',
+    gym_name: 'UniversalFitness Studio',
     default_country_code: '91',
     auto_send_expiry: true,
     expiry_reminder_days: 5,
@@ -202,7 +202,7 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
   };
 
   const handleDisconnectQr = async () => {
-    if (!window.confirm('Unlink this WhatsApp account from FlexTrack?')) return;
+    if (!window.confirm('Unlink this WhatsApp account from UniversalFitness Studio?')) return;
     try {
       const res = await fetch(`${API_URL}/whatsapp/session/disconnect`, {
         method: 'POST',
@@ -414,7 +414,7 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
         </div>
 
         {session.status !== 'connected' && (
-          <div style={{ marginTop: '16px', borderTop: '1px solid #f1f5f9', paddingTop: '16px' }}>
+          <div style={{ marginTop: '16px', borderTop: '1px solid var(--glass-border)', paddingTop: '16px' }}>
             <div className="subtabs-bar" style={{ marginBottom: '14px' }}>
               <button
                 type="button"
@@ -433,7 +433,7 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
             </div>
 
             {linkMethod === 'code' ? (
-              <div style={{ background: '#f8fafc', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '16px' }}>
+              <div style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '16px' }}>
                 <form onSubmit={handleRequestPairCode} className="toolbar-row" style={{ marginBottom: session.pairingCode ? '16px' : 0 }}>
                   <input
                     type="tel"
@@ -441,7 +441,7 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
                     value={pairPhone}
                     onChange={(e) => setPairPhone(e.target.value)}
                     placeholder="Enter your WhatsApp mobile number (e.g. 9876543210)"
-                    style={{ flex: 1, minWidth: '240px', background: '#ffffff' }}
+                    style={{ flex: 1, minWidth: '240px' }}
                   />
                   <button type="submit" disabled={requestingCode} className="btn btn-success btn-sm">
                     <Smartphone size={15} /> {requestingCode ? 'Generating...' : 'Get 8-Digit Code'}
@@ -454,7 +454,7 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
                 {session.pairingCode && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
                     <div style={{
-                      background: '#ffffff',
+                      background: 'var(--bg-secondary)',
                       border: '2px solid var(--primary)',
                       borderRadius: '10px',
                       padding: '12px 22px',
@@ -487,7 +487,7 @@ export default function WhatsAppModule({ token, API_URL, userRole, notify }) {
                 )}
               </div>
             ) : (
-              <div style={{ background: '#f8fafc', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '16px' }}>
+              <div style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--glass-border)', borderRadius: '12px', padding: '16px' }}>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: session.qrDataUrl ? '14px' : 0 }}>
                   <button type="button" onClick={() => handleConnectQr(true)} disabled={connectingQr} className="btn btn-success btn-sm">
                     <QrCode size={15} /> {connectingQr ? 'Generating QR...' : session.qrDataUrl ? 'Generate Fresh QR' : 'Show QR Code'}

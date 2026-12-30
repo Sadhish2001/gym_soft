@@ -78,7 +78,6 @@ export default function OverviewModule({
             value={quickQuery}
             onChange={(e) => setQuickQuery(e.target.value)}
             placeholder="Type Member ID, name, or phone number..."
-            style={{ background: '#ffffff' }}
           />
         </div>
 

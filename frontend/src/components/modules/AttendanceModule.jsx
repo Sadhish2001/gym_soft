@@ -518,7 +518,6 @@ export default function AttendanceModule({
                   placeholder="Search Biometric ID, Member ID, name, or phone..."
                   value={deskQuery}
                   onChange={(e) => setDeskQuery(e.target.value)}
-                  style={{ background: '#ffffff' }}
                 />
               </div>
               <input
@@ -526,7 +525,7 @@ export default function AttendanceModule({
                 placeholder="Optional note (e.g. Morning batch)"
                 value={deskNotes}
                 onChange={(e) => setDeskNotes(e.target.value)}
-                style={{ flex: 1, minWidth: '180px', background: '#ffffff' }}
+                style={{ flex: 1, minWidth: '180px' }}
               />
               <button type="submit" className="btn btn-primary">
                 <CheckSquare size={16} /> Check In
@@ -683,7 +682,7 @@ export default function AttendanceModule({
                   </div>
 
                   {row.notes && (
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', background: '#f8fafc', padding: '6px 8px', borderRadius: '6px' }}>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', background: 'var(--bg-secondary)', padding: '6px 8px', borderRadius: '6px' }}>
                       {row.notes}
                     </div>
                   )}

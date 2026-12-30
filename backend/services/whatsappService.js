@@ -4,7 +4,7 @@ const whatsappSession = require('./whatsappSession');
 
 const DEFAULT_SETTINGS = {
   provider: 'qr_web',
-  gym_name: 'FlexTrack Gym',
+  gym_name: 'UniversalFitness Studio',
   default_country_code: '91',
   auto_send_expiry: 1,
   expiry_reminder_days: 5,
@@ -305,7 +305,7 @@ const sendPaymentReceiptPdf = async (payment, { sentBy = null, force = false } =
   const { filename, filePath, buffer } = saveReceiptPdf(payment, settings.gym_name);
   const messageBody = renderTemplate(settings.receipt_message_template || DEFAULT_SETTINGS.receipt_message_template, {
     name: payment.full_name || 'Member',
-    gym_name: settings.gym_name || 'FlexTrack Gym',
+    gym_name: settings.gym_name || 'UniversalFitness Studio',
     receipt_no: payment.receipt_no || '',
     plan: payment.plan_name || '',
     amount_due: Number(payment.amount_due || 0).toLocaleString('en-IN'),
@@ -341,7 +341,7 @@ const sendExpiryReminderToMember = async (member, { sentBy = null } = {}) => {
 
   const messageBody = renderTemplate(settings.expiry_message_template || DEFAULT_SETTINGS.expiry_message_template, {
     name: member.full_name || 'Member',
-    gym_name: settings.gym_name || 'FlexTrack Gym',
+    gym_name: settings.gym_name || 'UniversalFitness Studio',
     plan: planLabel,
     expiry_date: formatDisplayDate(member.expiry_date),
     days_left: Math.max(0, daysLeft)

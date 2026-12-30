@@ -122,11 +122,13 @@ export default function MemberPortal() {
       <div className="main-content">
         <header className="dashboard-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div className="brand-icon">
-              <Dumbbell size={20} />
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="UniversalFitness Studio"
+              className="brand-logo-img sidebar-logo-img"
+            />
             <div className="dashboard-title">
-              <h1>Member Portal</h1>
+              <h1>UniversalFitness Studio</h1>
               <p>Welcome back, {member?.full_name || user?.username}</p>
             </div>
           </div>

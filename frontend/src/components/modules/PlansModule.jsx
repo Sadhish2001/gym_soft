@@ -193,7 +193,6 @@ export default function PlansModule({
                   value={admissionInput}
                   onChange={(e) => setAdmissionInput(e.target.value)}
                   placeholder="e.g. 300"
-                  style={{ background: '#ffffff' }}
                 />
               </div>
               <button type="submit" disabled={savingAdmission} className="btn btn-primary" style={{ height: '41px' }}>
@@ -201,7 +200,7 @@ export default function PlansModule({
               </button>
             </form>
           ) : (
-            <div className="info-box" style={{ background: '#ffffff', minWidth: '170px', textAlign: 'center' }}>
+            <div className="info-box" style={{ background: 'var(--bg-secondary)', minWidth: '170px', textAlign: 'center' }}>
               <div className="member-sub">CURRENT ADMISSION FEE</div>
               <div className="tabular-nums" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary)' }}>
                 {formatCurrency(admissionFee)}

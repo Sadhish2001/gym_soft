@@ -834,7 +834,7 @@ exports.downloadReceiptPdf = async (req, res) => {
     }
     const payment = rows[0];
     const settings = await getSettings();
-    const pdfBuffer = buildReceiptPdfBuffer(payment, settings.gym_name || 'FlexTrack Gym');
+    const pdfBuffer = buildReceiptPdfBuffer(payment, settings.gym_name || 'UniversalFitness Studio');
     const filename = `${String(payment.receipt_no || `REC-${payment.id}`).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
 
     res.setHeader('Content-Type', 'application/pdf');

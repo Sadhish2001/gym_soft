@@ -641,7 +641,7 @@ export default function PaymentModal({
                 className="info-box"
                 style={{
                   marginBottom: '14px',
-                  background: includeAdmissionFee ? 'var(--primary-light)' : '#f8fafc',
+                  background: includeAdmissionFee ? 'var(--primary-light)' : 'var(--bg-tertiary)',
                   borderColor: includeAdmissionFee ? 'var(--primary-border)' : 'var(--glass-border)'
                 }}
               >

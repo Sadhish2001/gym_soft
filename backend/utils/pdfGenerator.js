@@ -2,11 +2,41 @@ const fs = require('fs');
 const path = require('path');
 
 const RECEIPTS_DIR = path.join(__dirname, '..', 'receipts');
+const LOGO_PATH = path.join(__dirname, '..', 'assets', 'logo.jpg');
 
 const ensureReceiptsDir = () => {
   if (!fs.existsSync(RECEIPTS_DIR)) {
     fs.mkdirSync(RECEIPTS_DIR, { recursive: true });
   }
+};
+
+// Parse baseline JPEG dimensions for PDF /DCTDecode XObject embedding
+const loadLogoJpeg = () => {
+  try {
+    if (!fs.existsSync(LOGO_PATH)) return null;
+    const data = fs.readFileSync(LOGO_PATH);
+    if (data.length < 4 || data[0] !== 0xFF || data[1] !== 0xD8) return null;
+    let i = 2;
+    while (i + 9 < data.length) {
+      if (data[i] !== 0xFF) break;
+      const marker = data[i + 1];
+      if (marker === 0xD9 || marker === 0xDA) break;
+      const len = data.readUInt16BE(i + 2);
+      if (marker === 0xC0 || marker === 0xC1) {
+        const height = data.readUInt16BE(i + 5);
+        const width = data.readUInt16BE(i + 7);
+        const comps = data[i + 9];
+        if (width > 0 && height > 0 && (comps === 1 || comps === 3)) {
+          return { data, width, height, comps };
+        }
+        return null;
+      }
+      i += 2 + len;
+    }
+  } catch {
+    // Fallback cleanly to vector-only header if logo cannot be parsed
+  }
+  return null;
 };
 
 // Escape text for PDF literal strings using printable ASCII (WinAnsi-safe)
@@ -51,9 +81,10 @@ const methodLabel = (m) => {
  * Generates a crisp, standards-compliant PDF 1.4 Buffer for a payment receipt
  * with zero external dependencies (uses standard Helvetica / Helvetica-Bold fonts).
  */
-const buildReceiptPdfBuffer = (payment, gymName = 'FlexTrack Gym') => {
+const buildReceiptPdfBuffer = (payment, gymName = 'UniversalFitness Studio') => {
   const W = 595; // A4 width (pt)
   const H = 842; // A4 height (pt)
+  const logoJpeg = loadLogoJpeg();
 
   const cmds = [];
   const fillRect = (x, y, w, h, r, g, b) => {
@@ -80,29 +111,41 @@ const buildReceiptPdfBuffer = (payment, gymName = 'FlexTrack Gym') => {
   fillRect(0, 0, W, H, 1, 1, 1);
 
   // Outer subtle card border
-  strokeRect(36, 120, W - 72, H - 156, 0.88, 0.91, 0.94, 1);
+  strokeRect(36, 120, W - 72, H - 156, 0.85, 0.80, 0.65, 1);
 
-  // Top Royal Blue Accent Banner (#2563eb)
-  fillRect(36, H - 134, W - 72, 98, 0.145, 0.388, 0.922);
+  // Top Luxury Black Header Banner (#111115) + Metallic Gold Accent Stripe (#D4AF37)
+  fillRect(36, H - 134, W - 72, 98, 0.067, 0.067, 0.082);
+  fillRect(36, H - 137, W - 72, 3, 0.831, 0.686, 0.216);
 
-  // Brand & Title in header banner
-  drawText(String(gymName || 'FlexTrack Gym').toUpperCase(), 62, H - 78, 22, true, 1, 1, 1);
-  drawText('OFFICIAL MEMBERSHIP PAYMENT RECEIPT', 62, H - 102, 10, false, 0.86, 0.92, 1);
+  // Embed UniversalFitness Studio Logo in top-left of header banner
+  let titleX = 62;
+  if (logoJpeg) {
+    const logoSize = 68;
+    const logoX = 52;
+    const logoY = H - 119;
+    cmds.push(`q ${logoSize} 0 0 ${logoSize} ${logoX} ${logoY} cm /Im1 Do Q`);
+    strokeRect(logoX, logoY, logoSize, logoSize, 0.831, 0.686, 0.216, 1);
+    titleX = logoX + logoSize + 14;
+  }
+
+  // Brand & Title in header banner (Gold + Warm Champagne)
+  drawText(String(gymName || 'UniversalFitness Studio').toUpperCase(), titleX, H - 78, 16.5, true, 0.91, 0.77, 0.34);
+  drawText('OFFICIAL MEMBERSHIP PAYMENT RECEIPT', titleX, H - 101, 9, false, 0.84, 0.80, 0.70);
 
   // Receipt No & Date right side of banner
-  drawRightText(payment.receipt_no || 'REC-0001', W - 62, H - 78, 13, true, 1, 1, 1);
-  drawRightText(`Date: ${formatDateShort(payment.payment_date)}`, W - 62, H - 102, 10, false, 0.86, 0.92, 1);
+  drawRightText(payment.receipt_no || 'REC-0001', W - 56, H - 78, 12.5, true, 0.91, 0.77, 0.34);
+  drawRightText(`Date: ${formatDateShort(payment.payment_date)}`, W - 56, H - 101, 9.5, false, 0.84, 0.80, 0.70);
 
   // Member & Payment Meta Info Box
   const infoTop = H - 166;
-  fillRect(62, infoTop - 98, W - 124, 98, 0.973, 0.980, 0.988);
-  strokeRect(62, infoTop - 98, W - 124, 98, 0.886, 0.910, 0.941, 0.8);
+  fillRect(62, infoTop - 98, W - 124, 98, 0.988, 0.980, 0.957);
+  strokeRect(62, infoTop - 98, W - 124, 98, 0.87, 0.81, 0.66, 0.8);
 
-  drawText('RECEIVED FROM', 78, infoTop - 22, 8, true, 0.39, 0.45, 0.55);
-  drawText(payment.full_name || 'Member', 78, infoTop - 42, 13, true, 0.06, 0.09, 0.16);
-  drawText(`Phone: ${payment.phone || '-'}`, 78, infoTop - 60, 9.5, false, 0.28, 0.33, 0.41);
+  drawText('RECEIVED FROM', 78, infoTop - 22, 8, true, 0.48, 0.39, 0.16);
+  drawText(payment.full_name || 'Member', 78, infoTop - 42, 13, true, 0.08, 0.08, 0.10);
+  drawText(`Phone: ${payment.phone || '-'}`, 78, infoTop - 60, 9.5, false, 0.28, 0.28, 0.32);
   if (payment.login_id || payment.member_code) {
-    drawText(`Member ID: ${payment.member_code || payment.login_id}`, 78, infoTop - 77, 9.5, false, 0.145, 0.388, 0.922);
+    drawText(`Member ID: ${payment.member_code || payment.login_id}`, 78, infoTop - 77, 9.5, true, 0.64, 0.48, 0.08);
   }
 
   drawText('PAYMENT DETAILS', 340, infoTop - 22, 8, true, 0.39, 0.45, 0.55);
@@ -182,41 +225,60 @@ const buildReceiptPdfBuffer = (payment, gymName = 'FlexTrack Gym') => {
   }
 
   // Footer
-  drawLine(62, 195, W - 62, 195, 0.88, 0.91, 0.94, 0.8);
-  drawText('Thank you for training with us! Stay consistent, stay strong.', 62, 174, 10, true, 0.145, 0.388, 0.922);
-  drawText(`Recorded By: ${payment.recorded_by_name || 'Staff'}   |   Computer-generated receipt (no signature required).`, 62, 154, 8.5, false, 0.39, 0.45, 0.55);
+  drawLine(62, 195, W - 62, 195, 0.87, 0.81, 0.66, 0.8);
+  drawText('Thank you for training with us! Stay consistent, stay strong.', 62, 174, 10, true, 0.64, 0.48, 0.08);
+  drawText(`Recorded By: ${payment.recorded_by_name || 'Staff'}   |   Computer-generated receipt (no signature required).`, 62, 154, 8.5, false, 0.39, 0.39, 0.43);
 
   const contentStream = cmds.join('\n');
   const streamLen = Buffer.byteLength(contentStream, 'utf8');
 
-  const objects = [
-    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n`,
-    `4 0 obj\n<< /Length ${streamLen} >>\nstream\n${contentStream}\nendstream\nendobj\n`,
-    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n'
+  const xObjResource = logoJpeg ? ' /XObject << /Im1 7 0 R >>' : '';
+  const objBuffers = [
+    Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n', 'utf8'),
+    Buffer.from('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n', 'utf8'),
+    Buffer.from(
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >>${xObjResource} >> >>\nendobj\n`,
+      'utf8'
+    ),
+    Buffer.from(`4 0 obj\n<< /Length ${streamLen} >>\nstream\n${contentStream}\nendstream\nendobj\n`, 'utf8'),
+    Buffer.from('5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n', 'utf8'),
+    Buffer.from('6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n', 'utf8')
   ];
 
-  let pdf = '%PDF-1.4\n';
+  if (logoJpeg) {
+    const colorSpace = logoJpeg.comps === 1 ? '/DeviceGray' : '/DeviceRGB';
+    const imgHeader = Buffer.from(
+      `7 0 obj\n<< /Type /XObject /Subtype /Image /Width ${logoJpeg.width} /Height ${logoJpeg.height} /ColorSpace ${colorSpace} /BitsPerComponent 8 /Filter /DCTDecode /Length ${logoJpeg.data.length} >>\nstream\n`,
+      'utf8'
+    );
+    const imgFooter = Buffer.from('\nendstream\nendobj\n', 'utf8');
+    objBuffers.push(Buffer.concat([imgHeader, logoJpeg.data, imgFooter]));
+  }
+
+  const headerBuf = Buffer.from('%PDF-1.4\n', 'utf8');
+  const parts = [headerBuf];
   const offsets = [0];
-  for (const obj of objects) {
-    offsets.push(Buffer.byteLength(pdf, 'utf8'));
-    pdf += obj;
+  let cursor = headerBuf.length;
+
+  for (const objBuf of objBuffers) {
+    offsets.push(cursor);
+    parts.push(objBuf);
+    cursor += objBuf.length;
   }
 
-  const xrefStart = Buffer.byteLength(pdf, 'utf8');
-  pdf += `xref\n0 ${objects.length + 1}\n`;
-  pdf += '0000000000 65535 f \n';
-  for (let i = 1; i <= objects.length; i += 1) {
-    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  const xrefStart = cursor;
+  let xrefStr = `xref\n0 ${objBuffers.length + 1}\n`;
+  xrefStr += '0000000000 65535 f \n';
+  for (let i = 1; i <= objBuffers.length; i += 1) {
+    xrefStr += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
   }
+  xrefStr += `trailer\n<< /Size ${objBuffers.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  parts.push(Buffer.from(xrefStr, 'utf8'));
 
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
-  return Buffer.from(pdf, 'utf8');
+  return Buffer.concat(parts);
 };
 
-const saveReceiptPdf = (payment, gymName = 'FlexTrack Gym') => {
+const saveReceiptPdf = (payment, gymName = 'UniversalFitness Studio') => {
   ensureReceiptsDir();
   const safeName = `${String(payment.receipt_no || `REC-${payment.id}`).replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
   const filePath = path.join(RECEIPTS_DIR, safeName);

@@ -1,23 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  IndianRupee,
   CreditCard,
-  AlertCircle,
-  TrendingUp,
-  Plus,
-  Search,
-  Download,
   Printer,
   Edit,
   Trash2,
   CheckCircle,
   ChevronLeft,
   ChevronRight,
-  Users,
   Receipt,
   MessageCircle,
   FileDown,
-  X
+  X,
 } from 'lucide-react';
 import {
   formatCurrency,
@@ -25,8 +18,12 @@ import {
   formatMethodLabel,
   todayDateInput,
   downloadCsvWithAuth,
-  downloadPdfWithAuth
+  downloadPdfWithAuth,
 } from '../../utils/formatters';
+import StudioIcon from '../StudioIcon';
+import styles from './PaymentsModule.module.css';
+
+const METHOD_COLORS = ['#f2c25e', '#45d3ae', '#9b94f4', '#6ca9f5', '#f6b954'];
 
 export default function PaymentsModule({
   token,
@@ -37,7 +34,7 @@ export default function PaymentsModule({
   onEditPayment,
   onViewReceipt,
   refreshKey = 0,
-  onGlobalRefresh
+  onGlobalRefresh,
 }) {
   const [subTab, setSubTab] = useState('transactions'); // 'transactions' | 'dues'
   const [summary, setSummary] = useState({
@@ -52,7 +49,7 @@ export default function PaymentsModule({
     overdueAmount: 0,
     unpaidActiveMembers: 0,
     methodBreakdown: [],
-    monthlyTrend: []
+    monthlyTrend: [],
   });
 
   // Transactions state
@@ -84,7 +81,7 @@ export default function PaymentsModule({
   const fetchSummary = useCallback(async () => {
     try {
       const res = await fetch(`${API_URL}/payments/summary`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) setSummary(await res.json());
     } catch (err) {
@@ -103,7 +100,7 @@ export default function PaymentsModule({
       if (txTo) params.set('to', txTo);
 
       const res = await fetch(`${API_URL}/payments?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data = await res.json();
@@ -125,7 +122,7 @@ export default function PaymentsModule({
       if (duesFilter) params.set('filter', duesFilter);
 
       const res = await fetch(`${API_URL}/payments/dues?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data = await res.json();
@@ -170,8 +167,8 @@ export default function PaymentsModule({
           amount: Number(settleAmount),
           payment_method: settleMethod,
           reference_no: settleRef || undefined,
-          notes: settleNotes || undefined
-        })
+          notes: settleNotes || undefined,
+        }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -199,7 +196,7 @@ export default function PaymentsModule({
     try {
       const res = await fetch(`${API_URL}/payments/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (res.ok) {
@@ -228,7 +225,7 @@ export default function PaymentsModule({
     try {
       const res = await fetch(`${API_URL}/whatsapp/receipt/send/${p.id}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (res.ok) {
@@ -266,172 +263,295 @@ export default function PaymentsModule({
     }
   };
 
-  const maxTrendValue = Math.max(...summary.monthlyTrend.map((m) => m.collected), 1);
-  const methodTotal = Math.max(summary.methodBreakdown.reduce((s, m) => s + m.total, 0), 1);
+  const handleMonthBarClick = (monthKey) => {
+    if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return;
+    const [yr, mo] = monthKey.split('-').map(Number);
+    const from = `${yr}-${String(mo).padStart(2, '0')}-01`;
+    const lastDay = new Date(yr, mo, 0).getDate();
+    const to = `${yr}-${String(mo).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    setSubTab('transactions');
+    setTxFrom(from);
+    setTxTo(to);
+    setTxPage(1);
+  };
+
+  const maxTrendValue = Math.max(...summary.monthlyTrend.map((m) => Number(m.collected || 0)), 1);
+  const sixMonthTotal = summary.monthlyTrend.reduce((s, m) => s + Number(m.collected || 0), 0);
+  const methodTotal = summary.methodBreakdown.reduce((s, m) => s + Number(m.total || 0), 0);
+
+  let donutOffset = 0;
+  const donutStops = [];
+  const methodRows = summary.methodBreakdown.map((m, idx) => {
+    const val = Number(m.total || 0);
+    const pct = methodTotal > 0 ? (100 * val) / methodTotal : 0;
+    const color = METHOD_COLORS[idx % METHOD_COLORS.length];
+    if (pct > 0) {
+      donutStops.push(`${color} ${donutOffset.toFixed(2)}% ${(donutOffset + pct).toFixed(2)}%`);
+      donutOffset += pct;
+    }
+    return { ...m, val, pct, color };
+  });
+
+  const statCards = [
+    {
+      label: 'Collected Today',
+      value: formatCurrency(summary.collectedToday),
+      sub: `${summary.countToday} receipt(s) today`,
+      tint: '#26cf98',
+      pos: '0% 0%',
+      onClick: () => {
+        const today = todayDateInput();
+        setSubTab('transactions');
+        setTxFrom(today);
+        setTxTo(today);
+        setTxStatus('');
+        setTxPage(1);
+      },
+    },
+    {
+      label: 'This Month',
+      value: formatCurrency(summary.collectedThisMonth),
+      sub: `${summary.countThisMonth} payment(s)`,
+      tint: '#f3bb4a',
+      pos: '100% 0%',
+      onClick: () => {
+        setSubTab('transactions');
+        setTxStatus('');
+        setTxMethod('');
+        setTxFrom('');
+        setTxTo('');
+        setTxPage(1);
+      },
+    },
+    {
+      label: 'Pending Balance',
+      value: formatCurrency(summary.totalPendingBalance),
+      sub: `${summary.pendingMembersCount} member(s) due`,
+      tint: '#efaf48',
+      pos: '0% 100%',
+      onClick: () => {
+        setSubTab('dues');
+        setDuesFilter('due');
+        setDuesPage(1);
+      },
+    },
+    {
+      label: 'Overdue / Unrecorded',
+      value: summary.overdueCount,
+      sub: `${summary.unpaidActiveMembers} active with no receipt`,
+      tint: '#f95652',
+      pos: '100% 100%',
+      onClick: () => {
+        setSubTab('transactions');
+        setTxStatus('overdue');
+        setTxPage(1);
+      },
+    },
+  ];
+
+  const trendPeriodLabel =
+    summary.monthlyTrend.length >= 2
+      ? `${summary.monthlyTrend[0].month_label} – ${summary.monthlyTrend[summary.monthlyTrend.length - 1].month_label}`
+      : 'Last 6 months';
 
   return (
-    <div>
-      {/* Revenue KPIs */}
-      <section className="stats-grid">
-        <div className="stat-card active">
-          <div className="stat-info">
-            <h3>Collected Today</h3>
-            <div className="stat-value">{formatCurrency(summary.collectedToday)}</div>
-            <div className="stat-sub">{summary.countToday} receipt(s) today</div>
-          </div>
-          <div className="stat-icon"><IndianRupee size={22} /></div>
-        </div>
-
-        <div className="stat-card info">
-          <div className="stat-info">
-            <h3>This Month</h3>
-            <div className="stat-value">{formatCurrency(summary.collectedThisMonth)}</div>
-            <div className="stat-sub">{summary.countThisMonth} payment(s)</div>
-          </div>
-          <div className="stat-icon"><TrendingUp size={22} /></div>
-        </div>
-
-        <div className="stat-card warning clickable" onClick={() => { setSubTab('dues'); setDuesFilter('due'); }}>
-          <div className="stat-info">
-            <h3>Pending Balance</h3>
-            <div className="stat-value">{formatCurrency(summary.totalPendingBalance)}</div>
-            <div className="stat-sub">{summary.pendingMembersCount} member(s) due</div>
-          </div>
-          <div className="stat-icon"><CreditCard size={22} /></div>
-        </div>
-
-        <div className="stat-card danger clickable" onClick={() => { setSubTab('transactions'); setTxStatus('overdue'); }}>
-          <div className="stat-info">
-            <h3>Overdue / Unrecorded</h3>
-            <div className="stat-value">{summary.overdueCount}</div>
-            <div className="stat-sub">{summary.unpaidActiveMembers} active with no receipt</div>
-          </div>
-          <div className="stat-icon"><AlertCircle size={22} /></div>
-        </div>
+    <div className={styles.paymentsView}>
+      {/* 4-Card Revenue KPIs */}
+      <section className={styles.payStats} aria-label="Payment summary">
+        {statCards.map((c) => {
+          const isLong = String(c.value).length > 7;
+          return (
+            <button
+              key={c.label}
+              type="button"
+              className={styles.stat}
+              style={{ '--tint': c.tint, '--pos': c.pos }}
+              onClick={c.onClick}
+            >
+              <span className={styles.statLabel}>{c.label}</span>
+              <b className={`${styles.metric} ${isLong ? styles.long : ''}`}>{c.value}</b>
+              <small className={styles.statSub}>{c.sub}</small>
+              <i className={styles.sculpture} aria-hidden="true" />
+            </button>
+          );
+        })}
       </section>
 
-      {/* Visual Revenue Analytics */}
-      <div className="two-col-grid">
-        <div className="panel-card">
-          <div className="section-header" style={{ marginBottom: '8px' }}>
-            <div>
-              <h3>Monthly Revenue Trend</h3>
-              <p>Last 6 months collections (Total: {formatCurrency(summary.totalCollected)})</p>
-            </div>
+      {/* Revenue Analytics Charts */}
+      <div className={styles.billingCharts}>
+        <section className={styles.chartCard}>
+          <div className={styles.chartHead}>
+            <h2>Monthly Revenue Trend</h2>
+            <span className={styles.periodLabel}>
+              <StudioIcon name="cal" size={15} />
+              {trendPeriodLabel}
+            </span>
           </div>
+          <small className={styles.trendCaption}>
+            {summary.monthlyTrend.length}-month collections ·{' '}
+            <b>{formatCurrency(sixMonthTotal)}</b> (All-time: {formatCurrency(summary.totalCollected)})
+          </small>
+
           {summary.monthlyTrend.length === 0 ? (
             <div className="empty-state" style={{ padding: '28px 0' }}>
               <p>Record payments to see your monthly revenue chart.</p>
             </div>
           ) : (
-            <div className="bar-chart">
-              {summary.monthlyTrend.map((m) => {
-                const heightPct = Math.max(8, Math.round((m.collected / maxTrendValue) * 100));
+            <div className={styles.revenueBars}>
+              {summary.monthlyTrend.map((m, idx) => {
+                const val = Number(m.collected || 0);
+                const ratio = maxTrendValue > 0 ? val / maxTrendValue : 0;
+                const isCurrent = idx === summary.monthlyTrend.length - 1;
                 return (
-                  <div key={m.month_key} className="bar-col">
-                    <div className="bar-value">{formatCurrency(m.collected)}</div>
-                    <div className="bar-fill" style={{ height: `${heightPct}%` }} title={`${m.month_label}: ${formatCurrency(m.collected)}`} />
-                    <div className="bar-label">{m.month_label}</div>
-                  </div>
+                  <button
+                    key={m.month_key}
+                    type="button"
+                    className={`${styles.revenueColumn} ${isCurrent ? styles.current : ''} ${val === 0 ? styles.zero : ''}`}
+                    style={{ '--amount': ratio }}
+                    title={`Filter receipts for ${m.month_label}: ${formatCurrency(val)}`}
+                    onClick={() => handleMonthBarClick(m.month_key)}
+                  >
+                    <b>{formatCurrency(val)}</b>
+                    <span className={styles.bar} />
+                    <small>{m.month_label}</small>
+                  </button>
                 );
               })}
             </div>
           )}
-        </div>
+        </section>
 
-        <div className="panel-card">
-          <div className="section-header" style={{ marginBottom: '14px' }}>
-            <div>
-              <h3>Payment Methods</h3>
-              <p>This month breakdown</p>
-            </div>
+        <section className={styles.chartCard}>
+          <div className={styles.chartHead}>
+            <h2>Payment Methods</h2>
+            <small style={{ color: 'var(--text-muted)' }}>This month</small>
           </div>
-          {summary.methodBreakdown.length === 0 ? (
+
+          {methodRows.length === 0 ? (
             <div className="empty-state" style={{ padding: '28px 0' }}>
               <p>No collections recorded this month yet.</p>
             </div>
           ) : (
-            summary.methodBreakdown.map((m) => {
-              const pct = Math.round((m.total / methodTotal) * 100);
-              return (
-                <div key={m.payment_method} className="method-row">
-                  <div className="method-meta">
-                    <span style={{ fontWeight: 600 }}>{formatMethodLabel(m.payment_method)}</span>
-                    <span className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                      {formatCurrency(m.total)} ({pct}%)
+            <div className={styles.methodChart}>
+              <div
+                className={styles.donut}
+                style={{
+                  '--ring': donutStops.length
+                    ? `conic-gradient(${donutStops.join(',')})`
+                    : '#333',
+                }}
+              >
+                <span>
+                  <small>This month</small>
+                  <b>{formatCurrency(methodTotal)}</b>
+                </span>
+              </div>
+
+              <div className={styles.methodLegend}>
+                {methodRows.map((m) => (
+                  <button
+                    key={m.payment_method}
+                    type="button"
+                    className={styles.methodRow}
+                    style={{ '--c': m.color }}
+                    onClick={() => {
+                      setSubTab('transactions');
+                      setTxMethod(m.payment_method);
+                      setTxPage(1);
+                    }}
+                  >
+                    <span className={styles.methodRowTop}>
+                      {formatMethodLabel(m.payment_method)}
+                      <b>{formatCurrency(m.val)}</b>
                     </span>
-                  </div>
-                  <div className="progress-track">
-                    <div className="progress-fill" style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })
+                    <small>
+                      {Math.round(m.pct)}%
+                      {m.count ? ` · ${m.count} payment${m.count === 1 ? '' : 's'}` : ''}
+                    </small>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
-        </div>
+        </section>
       </div>
 
       {/* Sub-tabs */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-        <div className="subtabs-bar" style={{ marginBottom: 0 }}>
+      <div className={styles.billingSwitch}>
+        <div className={styles.payTabs} role="group" aria-label="Payment views">
           <button
             type="button"
-            className={`subtab-btn ${subTab === 'transactions' ? 'active' : ''}`}
+            aria-pressed={subTab === 'transactions'}
             onClick={() => setSubTab('transactions')}
           >
-            <Receipt size={15} /> Transactions
+            <StudioIcon name="bill" size={17} />
+            Transactions
           </button>
           <button
             type="button"
-            className={`subtab-btn ${subTab === 'dues' ? 'active' : ''}`}
+            aria-pressed={subTab === 'dues'}
             onClick={() => setSubTab('dues')}
           >
-            <Users size={15} /> Member Dues Tracker
+            <StudioIcon name="users" size={17} />
+            Member Dues Tracker
           </button>
         </div>
 
-        <button type="button" onClick={() => onOpenNewPayment(null)} className="btn btn-primary btn-sm">
-          <Plus size={16} /> Record Payment
+        <button type="button" onClick={() => onOpenNewPayment(null)} className="btn btn-primary">
+          <StudioIcon name="plus" size={17} />
+          Record Payment
         </button>
       </div>
 
       {/* TRANSACTIONS TAB */}
       {subTab === 'transactions' && (
-        <div className="panel-card">
-          <div className="section-header">
+        <section className={styles.ledger}>
+          <div className={styles.ledgerHead}>
             <div>
-              <h3>Payment Transactions & Receipts</h3>
-              <p>Complete billing ledger with partial balance settlements</p>
+              <h2>Payment Transactions &amp; Receipts</h2>
+              <small>Complete billing ledger with partial balance settlements</small>
             </div>
             <button type="button" onClick={handleExportPayments} className="btn btn-secondary btn-sm">
-              <Download size={15} /> Export CSV
+              <StudioIcon name="download" size={15} />
+              Export CSV
             </button>
           </div>
 
-          <div className="toolbar-row">
-            <div className="search-input-wrapper">
-              <Search size={17} className="search-icon" />
+          <div className={styles.payFilters}>
+            <div className={styles.search}>
+              <StudioIcon name="search" size={17} />
               <input
-                type="text"
+                type="search"
                 placeholder="Search receipt no, member name, ID, phone, or reference..."
                 value={txSearch}
-                onChange={(e) => { setTxSearch(e.target.value); setTxPage(1); }}
+                onChange={(e) => {
+                  setTxSearch(e.target.value);
+                  setTxPage(1);
+                }}
               />
             </div>
+
             <select
-              className="filter-select"
               value={txStatus}
-              onChange={(e) => { setTxStatus(e.target.value); setTxPage(1); }}
+              onChange={(e) => {
+                setTxStatus(e.target.value);
+                setTxPage(1);
+              }}
+              aria-label="Payment status"
             >
               <option value="">All Status</option>
               <option value="paid">Paid</option>
               <option value="partial">Partial</option>
               <option value="overdue">Overdue</option>
             </select>
+
             <select
-              className="filter-select"
               value={txMethod}
-              onChange={(e) => { setTxMethod(e.target.value); setTxPage(1); }}
+              onChange={(e) => {
+                setTxMethod(e.target.value);
+                setTxPage(1);
+              }}
+              aria-label="Payment method"
             >
               <option value="">All Methods</option>
               <option value="cash">Cash</option>
@@ -440,21 +560,31 @@ export default function PaymentsModule({
               <option value="bank_transfer">Bank Transfer</option>
               <option value="other">Other</option>
             </select>
-            <input
-              type="date"
-              className="date-filter"
-              value={txFrom}
-              onChange={(e) => { setTxFrom(e.target.value); setTxPage(1); }}
-            />
-            <input
-              type="date"
-              className="date-filter"
-              value={txTo}
-              onChange={(e) => { setTxTo(e.target.value); setTxPage(1); }}
-            />
+
+            <div className={styles.periodPick}>
+              <input
+                type="date"
+                aria-label="From date"
+                value={txFrom}
+                onChange={(e) => {
+                  setTxFrom(e.target.value);
+                  setTxPage(1);
+                }}
+              />
+              <span>–</span>
+              <input
+                type="date"
+                aria-label="To date"
+                value={txTo}
+                onChange={(e) => {
+                  setTxTo(e.target.value);
+                  setTxPage(1);
+                }}
+              />
+            </div>
           </div>
 
-          <div className="table-wrapper">
+          <div className="table-wrapper" style={{ border: 'none', borderRadius: 0, borderTop: '1px solid var(--glass-border)' }}>
             {loading ? (
               <div className="empty-state">Loading transactions...</div>
             ) : payments.length === 0 ? (
@@ -468,7 +598,7 @@ export default function PaymentsModule({
                   <tr>
                     <th>Receipt</th>
                     <th>Member</th>
-                    <th>Plan & Period</th>
+                    <th>Plan &amp; Period</th>
                     <th>Due</th>
                     <th>Paid</th>
                     <th>Balance</th>
@@ -481,12 +611,17 @@ export default function PaymentsModule({
                   {payments.map((p) => (
                     <tr key={p.id}>
                       <td>
-                        <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--primary)' }}>{p.receipt_no}</div>
+                        <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--primary)' }}>
+                          {p.receipt_no}
+                        </div>
                         <div className="member-sub">{formatDate(p.payment_date)}</div>
                       </td>
                       <td>
                         <div className="member-name">{p.full_name}</div>
-                        <div className="member-sub">{p.login_id ? `${p.login_id} • ` : ''}{p.phone}</div>
+                        <div className="member-sub">
+                          {p.login_id ? `${p.login_id} • ` : ''}
+                          {p.phone}
+                        </div>
                       </td>
                       <td>
                         <div style={{ fontWeight: 600 }}>{p.plan_name}</div>
@@ -497,13 +632,22 @@ export default function PaymentsModule({
                         )}
                         {p.period_start && p.period_end && (
                           <div className="member-sub">
-                            {formatDate(p.period_start, { month: 'short', day: 'numeric' })} – {formatDate(p.period_end, { month: 'short', day: 'numeric', year: 'numeric' })}
+                            {formatDate(p.period_start, { month: 'short', day: 'numeric' })} –{' '}
+                            {formatDate(p.period_end, { month: 'short', day: 'numeric', year: 'numeric' })}
                           </div>
                         )}
                       </td>
                       <td className="tabular-nums">{formatCurrency(p.amount_due)}</td>
-                      <td className="tabular-nums" style={{ color: 'var(--success)', fontWeight: 600 }}>{formatCurrency(p.amount_paid)}</td>
-                      <td className="tabular-nums" style={{ color: Number(p.balance_due) > 0 ? 'var(--danger)' : 'var(--text-muted)', fontWeight: Number(p.balance_due) > 0 ? 700 : 400 }}>
+                      <td className="tabular-nums" style={{ color: 'var(--success)', fontWeight: 600 }}>
+                        {formatCurrency(p.amount_paid)}
+                      </td>
+                      <td
+                        className="tabular-nums"
+                        style={{
+                          color: Number(p.balance_due) > 0 ? 'var(--danger)' : 'var(--text-muted)',
+                          fontWeight: Number(p.balance_due) > 0 ? 700 : 400,
+                        }}
+                      >
                         {formatCurrency(p.balance_due)}
                       </td>
                       <td>
@@ -579,8 +723,10 @@ export default function PaymentsModule({
           </div>
 
           {txPagination.total > 0 && (
-            <div className="pagination-bar">
-              <div>Total receipts: <strong>{txPagination.total}</strong></div>
+            <div className={styles.ledgerPaging}>
+              <div>
+                Total receipts: <strong>{txPagination.total}</strong>
+              </div>
               <div className="pagination-controls">
                 <button
                   type="button"
@@ -604,33 +750,39 @@ export default function PaymentsModule({
               </div>
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* MEMBER DUES TRACKER TAB */}
       {subTab === 'dues' && (
-        <div className="panel-card">
-          <div className="section-header">
+        <section className={styles.ledger}>
+          <div className={styles.ledgerHead}>
             <div>
-              <h3>Member-Wise Dues & Renewal Tracker</h3>
-              <p>Quickly spot pending balances, expiring memberships, and members without payment records</p>
+              <h2>Member-Wise Dues &amp; Renewal Tracker</h2>
+              <small>Quickly spot pending balances, expiring memberships, and members without payment records</small>
             </div>
           </div>
 
-          <div className="toolbar-row">
-            <div className="search-input-wrapper">
-              <Search size={17} className="search-icon" />
+          <div className={`${styles.payFilters} ${styles.balances}`}>
+            <div className={styles.search}>
+              <StudioIcon name="search" size={17} />
               <input
-                type="text"
+                type="search"
                 placeholder="Search member name, ID, or phone..."
                 value={duesSearch}
-                onChange={(e) => { setDuesSearch(e.target.value); setDuesPage(1); }}
+                onChange={(e) => {
+                  setDuesSearch(e.target.value);
+                  setDuesPage(1);
+                }}
               />
             </div>
             <select
-              className="filter-select"
               value={duesFilter}
-              onChange={(e) => { setDuesFilter(e.target.value); setDuesPage(1); }}
+              onChange={(e) => {
+                setDuesFilter(e.target.value);
+                setDuesPage(1);
+              }}
+              aria-label="Member dues filter"
             >
               <option value="">All Members</option>
               <option value="due">With Balance Due</option>
@@ -641,7 +793,7 @@ export default function PaymentsModule({
             </select>
           </div>
 
-          <div className="table-wrapper">
+          <div className="table-wrapper" style={{ border: 'none', borderRadius: 0, borderTop: '1px solid var(--glass-border)' }}>
             {loading ? (
               <div className="empty-state">Loading dues tracker...</div>
             ) : dues.length === 0 ? (
@@ -654,7 +806,7 @@ export default function PaymentsModule({
                 <thead>
                   <tr>
                     <th>Member</th>
-                    <th>Plan & Expiry</th>
+                    <th>Plan &amp; Expiry</th>
                     <th>Total Paid</th>
                     <th>Pending Balance</th>
                     <th>Last Payment</th>
@@ -678,7 +830,13 @@ export default function PaymentsModule({
                       <td className="tabular-nums" style={{ color: 'var(--success)', fontWeight: 600 }}>
                         {formatCurrency(d.total_paid)}
                       </td>
-                      <td className="tabular-nums" style={{ color: d.pending_balance > 0 ? 'var(--danger)' : 'var(--text-muted)', fontWeight: d.pending_balance > 0 ? 700 : 400 }}>
+                      <td
+                        className="tabular-nums"
+                        style={{
+                          color: d.pending_balance > 0 ? 'var(--danger)' : 'var(--text-muted)',
+                          fontWeight: d.pending_balance > 0 ? 700 : 400,
+                        }}
+                      >
                         {formatCurrency(d.pending_balance)}
                       </td>
                       <td>{d.last_payment_date ? formatDate(d.last_payment_date) : 'Never'}</td>
@@ -688,14 +846,16 @@ export default function PaymentsModule({
                       <td>
                         <button
                           type="button"
-                          onClick={() => onOpenNewPayment({
-                            id: d.member_id,
-                            full_name: d.full_name,
-                            membership_type: d.membership_type,
-                            expiry_date: d.expiry_date,
-                            pending_balance: d.pending_balance,
-                            payment_count: d.payment_count
-                          })}
+                          onClick={() =>
+                            onOpenNewPayment({
+                              id: d.member_id,
+                              full_name: d.full_name,
+                              membership_type: d.membership_type,
+                              expiry_date: d.expiry_date,
+                              pending_balance: d.pending_balance,
+                              payment_count: d.payment_count,
+                            })
+                          }
                           className="btn btn-primary btn-sm"
                         >
                           <CreditCard size={13} /> Collect / Renew
@@ -709,8 +869,10 @@ export default function PaymentsModule({
           </div>
 
           {duesPagination.total > 0 && (
-            <div className="pagination-bar">
-              <div>Showing <strong>{dues.length}</strong> of <strong>{duesPagination.total}</strong> members</div>
+            <div className={styles.ledgerPaging}>
+              <div>
+                Showing <strong>{dues.length}</strong> of <strong>{duesPagination.total}</strong> members
+              </div>
               <div className="pagination-controls">
                 <button
                   type="button"
@@ -734,7 +896,7 @@ export default function PaymentsModule({
               </div>
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* Settle Partial Balance Modal */}
@@ -748,9 +910,14 @@ export default function PaymentsModule({
               </button>
             </div>
             <div className="info-box" style={{ marginBottom: '16px', fontSize: '0.86rem' }}>
-              <div><strong>{settlingPayment.full_name}</strong> ({settlingPayment.receipt_no})</div>
+              <div>
+                <strong>{settlingPayment.full_name}</strong> ({settlingPayment.receipt_no})
+              </div>
               <div style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>
-                Remaining balance: <strong style={{ color: 'var(--danger)' }}>{formatCurrency(settlingPayment.balance_due)}</strong>
+                Remaining balance:{' '}
+                <strong style={{ color: 'var(--danger)' }}>
+                  {formatCurrency(settlingPayment.balance_due)}
+                </strong>
               </div>
             </div>
             <form onSubmit={handleSettleSubmit}>
@@ -778,21 +945,34 @@ export default function PaymentsModule({
               </div>
               <div className="form-group">
                 <label>Referred By / Reference (Optional)</label>
-                <input type="text" value={settleRef} onChange={(e) => setSettleRef(e.target.value)} placeholder="e.g. Name of person who referred" />
+                <input
+                  type="text"
+                  value={settleRef}
+                  onChange={(e) => setSettleRef(e.target.value)}
+                  placeholder="e.g. Name of person who referred"
+                />
               </div>
               <div className="form-group">
                 <label>Notes</label>
-                <input type="text" value={settleNotes} onChange={(e) => setSettleNotes(e.target.value)} placeholder="Optional remark" />
+                <input
+                  type="text"
+                  value={settleNotes}
+                  onChange={(e) => setSettleNotes(e.target.value)}
+                  placeholder="Optional remark"
+                />
               </div>
               <div className="modal-footer">
-                <button type="button" onClick={() => setSettlingPayment(null)} className="btn btn-secondary">Cancel</button>
-                <button type="submit" className="btn btn-success">Record Settlement</button>
+                <button type="button" onClick={() => setSettlingPayment(null)} className="btn btn-secondary">
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-success">
+                  Record Settlement
+                </button>
               </div>
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 }

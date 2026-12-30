@@ -35,6 +35,9 @@ const ICON_PATHS = {
   in: 'M9 7l5 5-5 5M14 12H2M13 3h6q2 0 2 2v14q0 2-2 2h-6',
   out: 'M15 7l5 5-5 5M20 12H9M11 3H5q-2 0-2 2v14q0 2 2 2h6',
   download: 'M12 3v12M7 10l5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
+  bill: 'M4 2h16v20l-3-2-3 2-2-2-2 2-3-2-3 2zM8 8h8M8 12h8M8 16h5',
+  printer: 'M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z',
+  ok: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M8 12l3 3 5-6',
 };
 
 export default function StudioIcon({ name, size = 20, className, strokeWidth = 1.75 }) {

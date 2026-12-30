@@ -1,18 +1,4 @@
-import React, { useState } from 'react';
-import {
-  Users,
-  CheckCircle,
-  Clock,
-  AlertTriangle,
-  Calendar,
-  CreditCard,
-  Search,
-  CheckSquare,
-  LogOut,
-  Plus,
-  ArrowRight,
-  IndianRupee
-} from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   formatCurrency,
   formatDate,
@@ -20,9 +6,44 @@ import {
   formatDuration,
   getInitials,
   formatMethodLabel,
+  formatPlanLabel,
   getMemberDisplayStatus,
-  formatDaysLeftLabel
+  formatDaysLeftLabel,
 } from '../../utils/formatters';
+import StudioIcon from '../StudioIcon';
+import styles from './OverviewModule.module.css';
+
+const SPARK_SERIES = [
+  [4, 8, 6, 13, 11, 18, 16, 22, 19, 23, 29],
+  [4, 13, 8, 12, 23, 14, 25, 18, 15, 22, 27],
+  [3, 9, 8, 14, 11, 18, 15, 19, 26, 22, 30],
+  [20, 25, 17, 22, 11, 19, 13, 18, 8, 12, 5],
+  [8, 13, 10, 21, 14, 19, 13, 10, 20, 14, 24],
+  [16, 24, 15, 17, 12, 16, 11, 14, 6, 11, 5],
+];
+
+function Sparkline({ idSuffix, points }) {
+  const mapped = points.map((y, idx) => [idx * 8, 31 - y]);
+  let d = `M0 ${mapped[0][1]}`;
+  for (let i = 1; i < mapped.length; i += 1) {
+    const [x, y] = mapped[i];
+    d += ` C${x - 4} ${mapped[i - 1][1]},${x - 4} ${y},${x} ${y}`;
+  }
+  const gradId = `ov-spark-${idSuffix}`;
+
+  return (
+    <svg className={styles.spark} aria-hidden="true" viewBox="0 0 80 34" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id={gradId} x2="0" y2="1">
+          <stop stopColor="var(--tint)" stopOpacity=".35" />
+          <stop offset="1" stopColor="var(--tint)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={`${d}V34H0Z`} fill={`url(#${gradId})`} stroke="none" />
+      <path d={d} stroke="var(--tint)" strokeWidth="1.7" fill="none" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
 
 export default function OverviewModule({
   stats,
@@ -32,291 +53,483 @@ export default function OverviewModule({
   onQuickCheckOut,
   onAddMember,
   onRecordPayment,
-  onFilterMembers
+  onFilterMembers,
+  onViewMember,
+  onViewPaymentReceipt,
 }) {
   const [quickQuery, setQuickQuery] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+
+  const bannerRef = useRef(null);
+  const searchWrapRef = useRef(null);
+  const quickInputRef = useRef(null);
+  const resultsRef = useRef(null);
+
+  useEffect(() => {
+    const handlePointerDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
+        setDropdownOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setDropdownOpen(false);
+        quickInputRef.current?.blur();
+        return;
+      }
+
+      const tag = e.target?.tagName;
+      const isTypingElsewhere =
+        e.target !== quickInputRef.current &&
+        (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable);
+
+      if (e.key === '/' && !isTypingElsewhere && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (document.querySelector('.modal-overlay')) return;
+        e.preventDefault();
+        quickInputRef.current?.focus();
+        setDropdownOpen(true);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  const handleBannerPointerMove = (e) => {
+    if (!window.matchMedia('(pointer: fine) and (prefers-reduced-motion: no-preference)').matches) {
+      return;
+    }
+    const el = bannerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    el.style.setProperty('--tilt', `${(-x * 3).toFixed(2)}deg`);
+    el.style.setProperty('--pan', `${(x * 0.9).toFixed(2)}%`);
+  };
+
+  const handleBannerPointerLeave = () => {
+    const el = bannerRef.current;
+    if (!el) return;
+    el.style.setProperty('--tilt', '0deg');
+    el.style.setProperty('--pan', '0%');
+  };
 
   const trimmed = quickQuery.trim().toLowerCase();
-  const quickMatches = trimmed
-    ? members
-        .filter(
-          (m) =>
-            m.full_name?.toLowerCase().includes(trimmed) ||
-            m.phone?.toLowerCase().includes(trimmed) ||
-            m.login_id?.toLowerCase().includes(trimmed)
-        )
-        .slice(0, 6)
-    : [];
+  const quickMatches = (trimmed
+    ? members.filter(
+        (m) =>
+          m.full_name?.toLowerCase().includes(trimmed) ||
+          m.phone?.toLowerCase().includes(trimmed) ||
+          m.login_id?.toLowerCase().includes(trimmed) ||
+          (m.biometric_id && String(m.biometric_id).toLowerCase().includes(trimmed))
+      )
+    : members
+  ).slice(0, 8);
+
+  const showDropdown = dropdownOpen && (trimmed.length > 0 || members.length > 0);
+
+  const handleSearchFocusOut = (e) => {
+    if (e.relatedTarget && searchWrapRef.current && !searchWrapRef.current.contains(e.relatedTarget)) {
+      setDropdownOpen(false);
+    }
+  };
+
+  const handleSearchKeyDown = (e) => {
+    if (!showDropdown || !resultsRef.current) return;
+    const items = [...resultsRef.current.querySelectorAll('button')];
+    const currentIndex = items.indexOf(e.target);
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = currentIndex + (e.key === 'ArrowDown' ? 1 : -1);
+      (items[next] || quickInputRef.current)?.focus();
+    } else if (e.key === 'Enter' && e.target === quickInputRef.current && items.length > 0) {
+      e.preventDefault();
+      items[0].focus();
+    }
+  };
+
+  const statCards = [
+    {
+      key: 'members',
+      icon: 'users',
+      label: 'Total Members',
+      value: stats.totalMembers || 0,
+      sub: `${stats.activeMembers || 0} currently active`,
+      tint: '#f2c264',
+      spark: SPARK_SERIES[0],
+      onClick: () => onFilterMembers(''),
+    },
+    {
+      key: 'inside',
+      icon: 'clock',
+      label: 'Inside Now',
+      value: stats.currentlyInside || 0,
+      sub: `${stats.checkinsToday || 0} visited today`,
+      tint: '#4addae',
+      spark: SPARK_SERIES[1],
+      onClick: () => onNavigate('attendance'),
+    },
+    {
+      key: 'payments',
+      icon: 'rupee',
+      label: 'Monthly Revenue',
+      value: formatCurrency(stats.collectedThisMonth || 0),
+      sub: `Today ${formatCurrency(stats.collectedToday || 0)}`,
+      tint: '#f3c36a',
+      spark: SPARK_SERIES[2],
+      onClick: () => onNavigate('payments'),
+    },
+    {
+      key: 'dues',
+      icon: 'wallet',
+      label: 'Pending Dues',
+      value: formatCurrency(stats.pendingBalance || 0),
+      sub: `${stats.pendingMembersCount || 0} with a balance`,
+      tint: '#ff7774',
+      spark: SPARK_SERIES[3],
+      onClick: () => onNavigate('payments'),
+    },
+    {
+      key: 'expiring',
+      icon: 'cal',
+      label: 'Expiring Soon',
+      value: stats.expiringSoon || 0,
+      sub: 'Within 7 days',
+      tint: '#f6b954',
+      spark: SPARK_SERIES[4],
+      onClick: () => onFilterMembers('expiring'),
+    },
+    {
+      key: 'expired',
+      icon: 'warn',
+      label: 'Expired',
+      value: stats.expiredMembers || 0,
+      sub: 'Renewal needed',
+      tint: '#fa7973',
+      spark: SPARK_SERIES[5],
+      onClick: () => onFilterMembers('expired'),
+    },
+  ];
+
+  const handleAttendanceRowClick = (checkin) => {
+    if (!onViewMember) return;
+    const match = members.find((m) => String(m.id) === String(checkin.member_id));
+    if (match) {
+      onViewMember(match);
+    } else {
+      onNavigate('attendance');
+    }
+  };
+
+  const handlePaymentRowClick = (payment) => {
+    if (onViewPaymentReceipt) {
+      onViewPaymentReceipt(payment);
+    } else {
+      onNavigate('payments');
+    }
+  };
 
   return (
     <div>
-      {/* Quick Front-Desk Check-in / Check-out Bar */}
-      <div className="quick-checkin-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
-          <div>
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-              Front-Desk Quick Check-In / Check-Out
-            </h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-              Search by Member ID (e.g. A0001), name, or phone number to mark attendance in one click.
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button type="button" onClick={onAddMember} className="btn btn-secondary btn-sm">
-              <Plus size={15} /> Add Member
-            </button>
-            <button type="button" onClick={() => onRecordPayment(null)} className="btn btn-primary btn-sm">
-              <CreditCard size={15} /> Record Payment
-            </button>
-          </div>
+      {/* Front-Desk Quick Check-In / Check-Out Hero Banner */}
+      <section
+        ref={bannerRef}
+        className={styles.banner}
+        onPointerMove={handleBannerPointerMove}
+        onPointerLeave={handleBannerPointerLeave}
+      >
+        <div className={styles.art} aria-hidden="true">
+          <div className={styles.weight} />
         </div>
+        <div className={styles.front}>
+          <p className={styles.overline}>
+            <StudioIcon name="scan" size={18} />
+            Front Desk
+          </p>
+          <h2 className={styles.heroTitle}>
+            Quick Check-In <span>/</span> <em>Check-Out</em>
+          </h2>
 
-        <div className="search-input-wrapper">
-          <Search size={17} className="search-icon" />
-          <input
-            type="text"
-            value={quickQuery}
-            onChange={(e) => setQuickQuery(e.target.value)}
-            placeholder="Type Member ID, name, or phone number..."
-          />
-        </div>
+          <div
+            ref={searchWrapRef}
+            className={styles.searchwrap}
+            onBlur={handleSearchFocusOut}
+            onKeyDown={handleSearchKeyDown}
+          >
+            <div className={styles.search}>
+              <StudioIcon name="search" size={19} />
+              <input
+                ref={quickInputRef}
+                type="text"
+                value={quickQuery}
+                onFocus={() => setDropdownOpen(true)}
+                onClick={() => setDropdownOpen(true)}
+                onChange={(e) => {
+                  setQuickQuery(e.target.value);
+                  setDropdownOpen(true);
+                }}
+                placeholder="Search by member ID, name or phone"
+                autoComplete="off"
+                aria-label="Search by member ID, name or phone"
+                aria-expanded={showDropdown}
+                role="combobox"
+              />
+              <kbd className={styles.kbd}>/</kbd>
+            </div>
 
-        {trimmed && (
-          <div className="quick-results-dropdown">
-            {quickMatches.length === 0 ? (
-              <div style={{ padding: '14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                No matching member found for &ldquo;{quickQuery}&rdquo;
-              </div>
-            ) : (
-              quickMatches.map((m) => (
-                <div key={m.id} className="quick-result-item">
-                  <div className="member-profile-cell">
-                    <div className="member-initials">{getInitials(m.full_name)}</div>
-                    <div>
-                      <div className="member-name">
-                        {m.full_name}{' '}
-                        {m.login_id && <span className="login-id-pill">{m.login_id}</span>}
-                      </div>
-                      <div className="member-sub">
-                        {m.phone} • <span style={{ textTransform: 'capitalize' }}>{m.membership_type}</span> •{' '}
-                        <span style={{
-                          color: (() => {
-                            const ds = getMemberDisplayStatus(m);
-                            return ds.key === 'active' ? 'var(--success)' : ds.key === 'expiring' ? 'var(--warning)' : 'var(--danger)';
-                          })(),
-                          fontWeight: 600
-                        }}>
-                          {(() => {
-                            const ds = getMemberDisplayStatus(m);
-                            return ds.key === 'expiring' ? `${ds.label} (${formatDaysLeftLabel(ds.daysLeft)})` : ds.label;
-                          })()}
-                        </span>
-                        {Number(m.pending_balance) > 0 && (
-                          <span style={{ color: 'var(--danger)', fontWeight: 600 }}>
-                            {' '}• Due {formatCurrency(m.pending_balance)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="actions-cell">
-                    {m.is_checked_in ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onQuickCheckOut(m.id);
-                          setQuickQuery('');
-                        }}
-                        className="btn btn-soft-danger btn-sm"
-                      >
-                        <LogOut size={14} /> Check Out
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onQuickCheckIn(m.id);
-                          setQuickQuery('');
-                        }}
-                        className="btn btn-soft-success btn-sm"
-                        disabled={m.status !== 'active'}
-                      >
-                        <CheckSquare size={14} /> Check In
-                      </button>
-                    )}
+            {showDropdown && (
+              <div ref={resultsRef} className={styles.results}>
+                {quickMatches.length === 0 ? (
+                  <div className={styles.empty}>
+                    <p>No members found.</p>
                     <button
                       type="button"
-                      onClick={() => onRecordPayment(m)}
-                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setDropdownOpen(false);
+                        onAddMember();
+                      }}
+                      className={`btn btn-secondary btn-sm ${styles.emptyAction}`}
                     >
-                      Pay
+                      <StudioIcon name="plus" size={15} /> Add Member
                     </button>
                   </div>
-                </div>
-              ))
+                ) : (
+                  quickMatches.map((m) => {
+                    const ds = getMemberDisplayStatus(m);
+                    const statusColor =
+                      ds.key === 'active'
+                        ? 'var(--success)'
+                        : ds.key === 'expiring'
+                          ? 'var(--warning)'
+                          : 'var(--danger)';
+                    const statusText =
+                      ds.key === 'expiring' ? `${ds.label} (${formatDaysLeftLabel(ds.daysLeft)})` : ds.label;
+
+                    return (
+                      <div key={m.id} className={styles.resultRow}>
+                        <button
+                          type="button"
+                          className={styles.resultMain}
+                          onClick={() => {
+                            setDropdownOpen(false);
+                            if (onViewMember) onViewMember(m);
+                          }}
+                        >
+                          <span className={styles.avatar}>{getInitials(m.full_name)}</span>
+                          <span className={styles.grow}>
+                            <b className={styles.name}>{m.full_name}</b>
+                            <span className={styles.rowSub}>
+                              {m.login_id ? `${m.login_id} · ` : ''}
+                              {m.phone} ·{' '}
+                              <span style={{ color: statusColor, fontWeight: 700 }}>{statusText}</span>
+                              {Number(m.pending_balance) > 0 && (
+                                <span style={{ color: 'var(--danger)', fontWeight: 700 }}>
+                                  {' '}
+                                  · Due {formatCurrency(m.pending_balance)}
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                        </button>
+
+                        <div className={styles.resultActions}>
+                          {m.is_checked_in ? (
+                            <button
+                              type="button"
+                              className={`${styles.quickActionBtn} ${styles.quickActionCheckOut}`}
+                              onClick={() => {
+                                onQuickCheckOut(m.id);
+                                setQuickQuery('');
+                                setDropdownOpen(false);
+                              }}
+                            >
+                              Check Out
+                            </button>
+                          ) : m.status === 'active' ? (
+                            <button
+                              type="button"
+                              className={`${styles.quickActionBtn} ${styles.quickActionCheckIn}`}
+                              onClick={() => {
+                                onQuickCheckIn(m.id);
+                                setQuickQuery('');
+                                setDropdownOpen(false);
+                              }}
+                            >
+                              Check In
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className={`${styles.quickActionBtn} ${styles.quickActionCheckOut}`}
+                              onClick={() => {
+                                setDropdownOpen(false);
+                                if (onViewMember) onViewMember(m);
+                              }}
+                            >
+                              Expired
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={`${styles.quickActionBtn} ${styles.quickActionPay}`}
+                            onClick={() => {
+                              setDropdownOpen(false);
+                              onRecordPayment(m);
+                            }}
+                          >
+                            Pay
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
-
-      {/* Primary KPI Grid */}
-      <section className="stats-grid">
-        <div className="stat-card clickable" onClick={() => onFilterMembers('')}>
-          <div className="stat-info">
-            <h3>Total Members</h3>
-            <div className="stat-value">{stats.totalMembers}</div>
-            <div className="stat-sub">{stats.activeMembers} currently active</div>
-          </div>
-          <div className="stat-icon"><Users size={22} /></div>
-        </div>
-
-        <div className="stat-card active clickable" onClick={() => onNavigate('attendance')}>
-          <div className="stat-info">
-            <h3>Currently Inside</h3>
-            <div className="stat-value">{stats.currentlyInside || 0}</div>
-            <div className="stat-sub">{stats.checkinsToday} visited today</div>
-          </div>
-          <div className="stat-icon"><Clock size={22} /></div>
-        </div>
-
-        <div className="stat-card info clickable" onClick={() => onNavigate('payments')}>
-          <div className="stat-info">
-            <h3>This Month Revenue</h3>
-            <div className="stat-value">{formatCurrency(stats.collectedThisMonth || 0)}</div>
-            <div className="stat-sub">Today: {formatCurrency(stats.collectedToday || 0)}</div>
-          </div>
-          <div className="stat-icon"><IndianRupee size={22} /></div>
-        </div>
-
-        <div className="stat-card danger clickable" onClick={() => onNavigate('payments')}>
-          <div className="stat-info">
-            <h3>Pending Dues</h3>
-            <div className="stat-value">{formatCurrency(stats.pendingBalance || 0)}</div>
-            <div className="stat-sub">{stats.pendingMembersCount || 0} member(s) with balance</div>
-          </div>
-          <div className="stat-icon"><CreditCard size={22} /></div>
-        </div>
-
-        <div className="stat-card expiring clickable" onClick={() => onFilterMembers('expiring')}>
-          <div className="stat-info">
-            <h3>Expiring Soon</h3>
-            <div className="stat-value">{stats.expiringSoon}</div>
-            <div className="stat-sub">Within next 7 days</div>
-          </div>
-          <div className="stat-icon"><Calendar size={22} /></div>
-        </div>
-
-        <div className="stat-card expired clickable" onClick={() => onFilterMembers('expired')}>
-          <div className="stat-info">
-            <h3>Expired Members</h3>
-            <div className="stat-value">{stats.expiredMembers || 0}</div>
-            <div className="stat-sub">Need renewal</div>
-          </div>
-          <div className="stat-icon"><AlertTriangle size={22} /></div>
         </div>
       </section>
 
-      {/* Two Column Activity Snapshot */}
-      <div className="equal-col-grid">
-        {/* Recent Check-ins */}
-        <div className="panel-card">
-          <div className="section-header">
-            <div>
-              <h3>Recent Attendance Activity</h3>
-              <p>Latest member check-ins and check-outs</p>
-            </div>
-            <button type="button" onClick={() => onNavigate('attendance')} className="btn btn-ghost btn-sm">
-              View All <ArrowRight size={14} />
+      {/* 6-Card Summary Grid */}
+      <section className={styles.stats} aria-label="Summary">
+        {statCards.map((card, idx) => (
+          <button
+            key={card.key}
+            type="button"
+            className={styles.stat}
+            style={{ '--tint': card.tint }}
+            onClick={card.onClick}
+          >
+            <span className={styles.statLabel}>
+              <StudioIcon name={card.icon} size={19} className={styles.statIcon} strokeWidth={1.9} />
+              {card.label}
+            </span>
+            <span className={styles.metric}>
+              <span className={styles.metricValue}>{card.value}</span>
+              <Sparkline idSuffix={idx} points={card.spark} />
+            </span>
+            <small className={styles.statSub}>{card.sub}</small>
+          </button>
+        ))}
+      </section>
+
+      {/* Recent Attendance & Recent Payments */}
+      <div className={styles.lists}>
+        <section className={styles.card}>
+          <div className={styles.cardhead}>
+            <h2 className={styles.cardTitle}>
+              <StudioIcon name="activity" size={21} className={styles.cardHeadIcon} />
+              Recent Attendance
+            </h2>
+            <button type="button" className={styles.linkBtn} onClick={() => onNavigate('attendance')}>
+              View all
             </button>
           </div>
-          <div className="activity-list">
-            {(!stats.recentCheckins || stats.recentCheckins.length === 0) ? (
-              <div className="empty-state" style={{ padding: '24px 0' }}>
-                <CheckCircle size={32} className="empty-state-icon" />
-                <p>No check-ins recorded yet today.</p>
-              </div>
+          <div className={styles.rows}>
+            {!stats.recentCheckins || stats.recentCheckins.length === 0 ? (
+              <div className={styles.empty}>No check-ins recorded yet today.</div>
             ) : (
-              stats.recentCheckins.slice(0, 8).map((c) => {
+              stats.recentCheckins.slice(0, 6).map((c) => {
                 const isInside = !c.check_out_time;
                 return (
-                  <div key={c.id} className="activity-item">
-                    <div className={`activity-icon ${isInside ? 'success' : ''}`}>
-                      {isInside ? <CheckSquare size={15} /> : <LogOut size={15} />}
-                    </div>
-                    <div className="activity-details">
-                      <div className="activity-text">
-                        <strong>{c.full_name}</strong>{' '}
-                        <span style={{ color: 'var(--text-secondary)' }}>
-                          {isInside ? 'checked in' : 'checked out'}
-                        </span>
-                      </div>
-                      <div className="activity-time">
-                        In: {formatTime(c.check_in_time)}
-                        {c.check_out_time && ` • Out: ${formatTime(c.check_out_time)} (${formatDuration(c.duration_minutes)})`}
-                        {` • `}
-                        <span style={{ textTransform: 'capitalize' }}>{c.membership_type}</span>
-                      </div>
-                    </div>
-                    <span className={`badge ${isInside ? 'badge-inside' : 'badge-completed'}`}>
-                      {isInside ? 'Inside' : 'Done'}
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={styles.row}
+                    onClick={() => handleAttendanceRowClick(c)}
+                  >
+                    <span className={styles.avatar}>{getInitials(c.full_name)}</span>
+                    <span className={styles.grow}>
+                      <b className={styles.name}>{c.full_name}</b>
+                      <small className={styles.rowSub}>
+                        {formatPlanLabel(c.membership_type)} Plan · {formatDate(c.check_in_time)}
+                        {!isInside && c.duration_minutes ? ` · ${formatDuration(c.duration_minutes)}` : ''}
+                      </small>
                     </span>
-                  </div>
+                    <span className={styles.mid}>
+                      {isInside ? 'Check-in' : 'Check-out'}
+                      <small className={styles.midSub}>
+                        {formatTime(isInside ? c.check_in_time : c.check_out_time)}
+                      </small>
+                    </span>
+                    <span className={styles.end}>
+                      <span
+                        className={`${styles.statusPill} ${
+                          isInside ? styles.statusGreen : styles.statusNeutral
+                        }`}
+                      >
+                        {isInside ? 'Inside' : 'Out'}
+                      </span>
+                    </span>
+                  </button>
                 );
               })
             )}
           </div>
-        </div>
+        </section>
 
-        {/* Recent Payments */}
-        <div className="panel-card">
-          <div className="section-header">
-            <div>
-              <h3>Recent Payments</h3>
-              <p>Latest fee collections and receipts</p>
-            </div>
-            <button type="button" onClick={() => onNavigate('payments')} className="btn btn-ghost btn-sm">
-              View All <ArrowRight size={14} />
+        <section className={styles.card}>
+          <div className={styles.cardhead}>
+            <h2 className={styles.cardTitle}>
+              <StudioIcon name="wallet" size={21} className={styles.cardHeadIcon} />
+              Recent Payments
+            </h2>
+            <button type="button" className={styles.linkBtn} onClick={() => onNavigate('payments')}>
+              View all
             </button>
           </div>
-          <div className="activity-list">
-            {(!stats.recentPayments || stats.recentPayments.length === 0) ? (
-              <div className="empty-state" style={{ padding: '24px 0' }}>
-                <CreditCard size={32} className="empty-state-icon" />
+          <div className={styles.rows}>
+            {!stats.recentPayments || stats.recentPayments.length === 0 ? (
+              <div className={styles.empty}>
                 <p>No payments recorded yet.</p>
-                <button type="button" onClick={() => onRecordPayment(null)} className="btn btn-soft-primary btn-sm" style={{ marginTop: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => onRecordPayment(null)}
+                  className={`btn btn-secondary btn-sm ${styles.emptyAction}`}
+                >
                   Record First Payment
                 </button>
               </div>
             ) : (
-              stats.recentPayments.map((p) => (
-                <div key={p.id} className="activity-item">
-                  <div className="activity-icon success">
-                    <IndianRupee size={15} />
-                  </div>
-                  <div className="activity-details">
-                    <div className="activity-text">
-                      <strong>{p.full_name}</strong>{' '}
-                      <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>({p.receipt_no})</span>
-                    </div>
-                    <div className="activity-time">
-                      {p.plan_name} • {formatMethodLabel(p.payment_method)} • {formatDate(p.payment_date)}
-                    </div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--success)' }}>
-                      {formatCurrency(p.amount_paid)}
-                    </div>
-                    {Number(p.balance_due) > 0 && (
-                      <div style={{ fontSize: '0.72rem', color: 'var(--danger)', fontWeight: 600 }}>
-                        Due {formatCurrency(p.balance_due)}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))
+              stats.recentPayments.slice(0, 6).map((p) => {
+                const isCash = p.payment_method === 'cash';
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`${styles.row} ${styles.payRow}`}
+                    onClick={() => handlePaymentRowClick(p)}
+                  >
+                    <span className={styles.avatar}>{getInitials(p.full_name)}</span>
+                    <span className={styles.grow}>
+                      <b className={styles.name}>{p.full_name}</b>
+                      <small className={styles.rowSub}>{p.receipt_no}</small>
+                    </span>
+                    <span className={styles.mid}>
+                      <span className={styles.midLine}>
+                        <StudioIcon name={isCash ? 'cash' : 'card'} size={16} />
+                        {formatMethodLabel(p.payment_method)}
+                      </span>
+                      <small className={styles.midSub}>{formatDate(p.payment_date)}</small>
+                    </span>
+                    <span className={styles.end}>
+                      <b className={styles.endAmount}>{formatCurrency(p.amount_paid)}</b>
+                      {Number(p.balance_due) > 0 && (
+                        <small className={styles.dueNote}>Due {formatCurrency(p.balance_due)}</small>
+                      )}
+                    </span>
+                  </button>
+                );
+              })
             )}
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );

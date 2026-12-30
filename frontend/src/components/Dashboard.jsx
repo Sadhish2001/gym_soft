@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useContext, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
-import { Menu, CheckCircle, AlertCircle, Loader2, Plus, CreditCard } from 'lucide-react';
+import { CheckCircle, AlertCircle, Loader2, X } from 'lucide-react';
+import {
+  formatCurrency,
+  getInitials,
+  getMemberDisplayStatus,
+  formatDaysLeftLabel,
+} from '../utils/formatters';
+import medallionLogo from '../assets/login/medallion-logo.jpg';
+import StudioIcon from './StudioIcon';
+import styles from './Dashboard.module.css';
 
 import Sidebar from './Sidebar';
 import OverviewModule from './modules/OverviewModule';
@@ -61,8 +70,10 @@ export default function Dashboard() {
   const [filterStatus, setFilterStatus] = useState('');
   const [filterType, setFilterType] = useState('');
 
-  // Notifications & refresh counter
+  // Notifications & Alerts Dialog
   const [notification, setNotification] = useState({ type: '', message: '' });
+  const [isAlertsOpen, setIsAlertsOpen] = useState(false);
+  const [alertsRead, setAlertsRead] = useState(false);
   const [paymentRefreshKey, setPaymentRefreshKey] = useState(0);
 
   // Modal States
@@ -94,6 +105,26 @@ export default function Dashboard() {
       navigate('/login');
     }
   }, [token, user, loading, navigate, logout]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth > 1000) {
+        setSidebarOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        setSidebarOpen(false);
+        setIsAlertsOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
 
   const triggerNotification = (type, message) => {
     setNotification({ type, message });
@@ -383,6 +414,25 @@ export default function Dashboard() {
     }
   };
 
+  const handleOpenPaymentReceipt = async (paymentSummaryRow) => {
+    try {
+      const res = await fetch(`${API_URL}/payments/member/${paymentSummaryRow.member_id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const match = (data.payments || []).find((p) => String(p.id) === String(paymentSummaryRow.id));
+        if (match) {
+          setReceiptPayment(match);
+          return;
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+    setActiveModule('payments');
+  };
+
   // --- Check-in / Check-out ---
   const handleCheckIn = async (memberId) => {
     try {
@@ -534,6 +584,18 @@ export default function Dashboard() {
   }
 
   const meta = MODULE_META[activeModule] || MODULE_META.overview;
+  const todayFormatted = new Date().toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const dueMembers = allMembers.filter((m) => Number(m.pending_balance || 0) > 0);
+  const expiringMembers = allMembers.filter((m) => getMemberDisplayStatus(m).key === 'expiring');
+  const expiredMembers = allMembers.filter((m) => getMemberDisplayStatus(m).key === 'expired');
+  const hasUnreadAlerts =
+    !alertsRead && (dueMembers.length > 0 || expiringMembers.length > 0 || expiredMembers.length > 0);
 
   return (
     <div className="app-shell">
@@ -550,44 +612,9 @@ export default function Dashboard() {
       />
 
       <div className="main-area">
-        {/* Top Header */}
-        <header className="topbar">
-          <div className="topbar-left">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              className="btn btn-secondary btn-icon mobile-menu-btn"
-              aria-label="Open menu"
-            >
-              <Menu size={18} />
-            </button>
-            <div className="topbar-title">
-              <h1>{meta.title}</h1>
-              <p>{meta.subtitle}</p>
-            </div>
-          </div>
-
-          <div className="topbar-actions">
-            <button
-              type="button"
-              onClick={() => openNewPaymentModal(null)}
-              className="btn btn-secondary btn-sm"
-            >
-              <CreditCard size={15} /> Record Payment
-            </button>
-            <button
-              type="button"
-              onClick={openAddMemberModal}
-              className="btn btn-primary btn-sm"
-            >
-              <Plus size={15} /> Add Member
-            </button>
-          </div>
-        </header>
-
         {/* Notification Toast */}
         {notification.message && (
-          <div className={`alert alert-${notification.type} toast-banner`}>
+          <div role="status" className={`alert alert-${notification.type} toast-banner`}>
             {notification.type === 'success' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
             <span>{notification.message}</span>
           </div>
@@ -595,6 +622,70 @@ export default function Dashboard() {
 
         {/* Active Module Content */}
         <main className="page-content">
+          {/* Top Header matching Studio design */}
+          <header className={styles.top}>
+            <div className={styles.compactLogo} aria-hidden="true">
+              <div className={styles.compactLogoInner}>
+                <img src={medallionLogo} alt="" />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className={`${styles.iconBtn} ${styles.mobileMenu}`}
+              aria-label="Open navigation"
+            >
+              <StudioIcon name="menu" size={20} />
+            </button>
+
+            <div className={styles.topGrow}>
+              <h1>{meta.title}</h1>
+              <div className={styles.topSub}>
+                {activeModule === 'overview' ? (
+                  <>
+                    <StudioIcon name="cal" size={15} />
+                    <span>{todayFormatted}</span>
+                  </>
+                ) : (
+                  <span>{meta.subtitle}</span>
+                )}
+              </div>
+            </div>
+
+            <div className={styles.actions}>
+              <button
+                type="button"
+                onClick={() => openNewPaymentModal(null)}
+                className="btn btn-secondary"
+              >
+                <StudioIcon name="card" size={18} />
+                Record Payment
+              </button>
+              <button
+                type="button"
+                onClick={openAddMemberModal}
+                className="btn btn-primary"
+              >
+                <StudioIcon name="plus" size={18} />
+                Add Member
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${styles.bell} ${hasUnreadAlerts ? styles.bellUnread : ''}`}
+              aria-label="Notifications"
+              title="Notifications"
+              onClick={() => {
+                setAlertsRead(true);
+                setIsAlertsOpen(true);
+              }}
+            >
+              <StudioIcon name="bell" size={20} />
+            </button>
+          </header>
+
           {activeModule === 'overview' && (
             <OverviewModule
               stats={stats}
@@ -604,6 +695,8 @@ export default function Dashboard() {
               onQuickCheckOut={handleCheckOut}
               onAddMember={openAddMemberModal}
               onRecordPayment={openNewPaymentModal}
+              onViewMember={loadMemberDetails}
+              onViewPaymentReceipt={handleOpenPaymentReceipt}
               onFilterMembers={(status) => {
                 setFilterStatus(status);
                 setFilterType('');
@@ -691,6 +784,121 @@ export default function Dashboard() {
           )}
         </main>
       </div>
+
+      {/* Notifications Alerts Dialog */}
+      {isAlertsOpen && (
+        <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setIsAlertsOpen(false); }}>
+          <div className="modal-content" style={{ maxWidth: '540px' }}>
+            <div className="modal-header">
+              <h2>Notifications</h2>
+              <button type="button" onClick={() => setIsAlertsOpen(false)} className="close-btn" aria-label="Close">
+                <X size={20} />
+              </button>
+            </div>
+            <div className={styles.alertsBody}>
+              <p className={styles.alertsNote}>
+                Select a member below to open their profile or record a payment.
+              </p>
+
+              <div>
+                <h3 className={styles.alertGroupTitle} style={{ color: 'var(--danger)' }}>
+                  <span>Pending dues</span>
+                  <span>{dueMembers.length}</span>
+                </h3>
+                {dueMembers.length === 0 ? (
+                  <p className="member-sub" style={{ padding: '8px 0' }}>No pending dues right now.</p>
+                ) : (
+                  <div className={styles.alertGroupList}>
+                    {dueMembers.slice(0, 8).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={styles.alertItem}
+                        onClick={() => {
+                          setIsAlertsOpen(false);
+                          openNewPaymentModal(m);
+                        }}
+                      >
+                        <span className={styles.alertAvatar}>{getInitials(m.full_name)}</span>
+                        <span className={styles.alertMeta}>
+                          <b>{m.full_name}</b>
+                          <small>{m.login_id ? `${m.login_id} · ` : ''}{m.phone}</small>
+                        </span>
+                        <span className="badge badge-danger">Due {formatCurrency(m.pending_balance)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <h3 className={styles.alertGroupTitle} style={{ color: 'var(--warning)' }}>
+                  <span>Expiring soon</span>
+                  <span>{expiringMembers.length}</span>
+                </h3>
+                {expiringMembers.length === 0 ? (
+                  <p className="member-sub" style={{ padding: '8px 0' }}>No memberships expiring in 7 days.</p>
+                ) : (
+                  <div className={styles.alertGroupList}>
+                    {expiringMembers.slice(0, 8).map((m) => {
+                      const ds = getMemberDisplayStatus(m);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className={styles.alertItem}
+                          onClick={() => {
+                            setIsAlertsOpen(false);
+                            loadMemberDetails(m);
+                          }}
+                        >
+                          <span className={styles.alertAvatar}>{getInitials(m.full_name)}</span>
+                          <span className={styles.alertMeta}>
+                            <b>{m.full_name}</b>
+                            <small>{formatDaysLeftLabel(ds.daysLeft)}</small>
+                          </span>
+                          <span className="badge badge-expiring">Expiring</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <h3 className={styles.alertGroupTitle} style={{ color: 'var(--danger)' }}>
+                  <span>Expired</span>
+                  <span>{expiredMembers.length}</span>
+                </h3>
+                {expiredMembers.length === 0 ? (
+                  <p className="member-sub" style={{ padding: '8px 0' }}>No expired memberships.</p>
+                ) : (
+                  <div className={styles.alertGroupList}>
+                    {expiredMembers.slice(0, 8).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={styles.alertItem}
+                        onClick={() => {
+                          setIsAlertsOpen(false);
+                          loadMemberDetails(m);
+                        }}
+                      >
+                        <span className={styles.alertAvatar}>{getInitials(m.full_name)}</span>
+                        <span className={styles.alertMeta}>
+                          <b>{m.full_name}</b>
+                          <small>{m.login_id ? `${m.login_id} · ` : ''}{m.phone}</small>
+                        </span>
+                        <span className="badge badge-expired">Expired</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       <MemberModal

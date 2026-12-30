@@ -1,16 +1,8 @@
 import React from 'react';
-import {
-  LayoutDashboard,
-  Users,
-  Layers,
-  Clock,
-  CreditCard,
-  MessageCircle,
-  Shield,
-  LogOut,
-  X
-} from 'lucide-react';
 import { getInitials } from '../utils/formatters';
+import medallionLogo from '../assets/login/medallion-logo.jpg';
+import StudioIcon from './StudioIcon';
+import styles from './Sidebar.module.css';
 
 export default function Sidebar({
   activeModule,
@@ -21,111 +13,131 @@ export default function Sidebar({
   pendingMembersCount = 0,
   expiringCount = 0,
   isOpen,
-  onClose
+  onClose,
 }) {
-  const navItems = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'members', label: 'Members', icon: Users },
-    { id: 'plans', label: 'Plans', icon: Layers },
+  const workspaceItems = [
+    { id: 'overview', label: 'Overview', icon: 'grid' },
+    { id: 'members', label: 'Members', icon: 'users' },
+    { id: 'plans', label: 'Plans', icon: 'layers' },
     {
       id: 'attendance',
       label: 'Attendance',
-      icon: Clock,
-      badge: currentlyInside > 0 ? `${currentlyInside} in` : null,
-      badgeType: 'live'
+      icon: 'clock',
+      badge: currentlyInside > 0 ? currentlyInside : null,
+      badgeTone: styles.badgeGreen,
+      titleSuffix: currentlyInside > 0 ? ` (${currentlyInside} inside)` : '',
     },
     {
       id: 'payments',
       label: 'Payments',
-      icon: CreditCard,
-      badge: pendingMembersCount > 0 ? `${pendingMembersCount} due` : null,
-      badgeType: 'warn'
+      icon: 'card',
+      badge: pendingMembersCount > 0 ? pendingMembersCount : null,
+      badgeTone: styles.badgeRed,
+      titleSuffix: pendingMembersCount > 0 ? ` (${pendingMembersCount} due)` : '',
     },
+  ];
+
+  const managementItems = [
     {
       id: 'whatsapp',
       label: 'WhatsApp',
-      icon: MessageCircle,
-      badge: expiringCount > 0 ? `${expiringCount} exp` : null,
-      badgeType: 'warn'
-    }
+      icon: 'chat',
+      badge: expiringCount > 0 ? expiringCount : null,
+      badgeTone: styles.badgeGold,
+      titleSuffix: expiringCount > 0 ? ` (${expiringCount} expiring)` : '',
+    },
   ];
 
   if (user?.role === 'owner') {
-    navItems.push({ id: 'managers', label: 'Managers', icon: Shield });
+    managementItems.push({ id: 'managers', label: 'Managers', icon: 'shield' });
   }
+
+  const renderItem = (item) => {
+    const isActive = activeModule === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        title={`${item.label}${item.titleSuffix || ''}`}
+        aria-label={item.label}
+        aria-current={isActive ? 'page' : undefined}
+        className={`${styles.navBtn} ${isActive ? styles.active : ''}`}
+        onClick={() => {
+          onSelectModule(item.id);
+          onClose();
+        }}
+      >
+        <StudioIcon name={item.icon} size={20} />
+        <span className={styles.navLabel}>{item.label}</span>
+        {item.badge !== null && item.badge !== undefined && (
+          <span className={`${styles.badgePill} ${item.badgeTone || ''}`}>{item.badge}</span>
+        )}
+      </button>
+    );
+  };
+
+  const roleLabel =
+    user?.role === 'owner'
+      ? 'Studio Owner'
+      : user?.role === 'manager'
+        ? 'Front Desk Manager'
+        : user?.role || 'Staff';
 
   return (
     <>
-      <div className={`sidebar-backdrop ${isOpen ? 'open' : ''}`} onClick={onClose} />
-      <aside className={`sidebar ${isOpen ? 'open' : ''}`}>
-        <div className="sidebar-brand">
-          <img
-            src="/logo.jpg"
-            alt="UniversalFitness Studio"
-            className="brand-logo-img sidebar-logo-img"
-          />
-          <div className="brand-text" style={{ flex: 1, minWidth: 0 }}>
-            <h2>UniversalFitness</h2>
-            <span>Studio • Gym Management</span>
+      <button
+        type="button"
+        className={`${styles.veil} ${isOpen ? styles.open : ''}`}
+        aria-label="Close menu"
+        onClick={onClose}
+      />
+
+      <aside className={`${styles.aside} ${isOpen ? styles.open : ''}`} aria-label="Primary sidebar">
+        <div className={styles.brand}>
+          <div className={styles.logo}>
+            <div className={styles.logoInner}>
+              <img src={medallionLogo} alt="Universal Fitness Studio" />
+            </div>
           </div>
-          {isOpen && (
-            <button onClick={onClose} className="close-btn mobile-menu-btn" aria-label="Close menu">
-              <X size={20} />
-            </button>
-          )}
+          <div className={styles.brandText} aria-hidden="true">
+            <b>UNIVERSAL</b>
+            <small>FITNESS STUDIO</small>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className={styles.menuclose}
+            aria-label="Close navigation"
+          >
+            <StudioIcon name="x" size={20} />
+          </button>
         </div>
 
-        <nav className="sidebar-nav">
-          <div className="nav-section-label">Modules</div>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeModule === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`nav-item ${isActive ? 'active' : ''}`}
-                onClick={() => {
-                  onSelectModule(item.id);
-                  onClose();
-                }}
-              >
-                <Icon size={18} />
-                <span>{item.label}</span>
-                {item.badge && (
-                  <span className={`nav-badge ${item.badgeType === 'warn' ? 'nav-badge-warn' : ''}`}>
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <nav className={styles.navWrap} aria-label="Studio modules">
+          <div className={styles.navSection}>Workspace</div>
+          {workspaceItems.map(renderItem)}
+
+          <div className={styles.navSection}>Management</div>
+          {managementItems.map(renderItem)}
         </nav>
 
-        <div className="sidebar-footer">
-          <div className="sidebar-user">
-            <div className="avatar" style={
-              user?.role === 'owner'
-                ? { background: 'var(--accent-light)', color: 'var(--accent)', borderColor: 'var(--accent-border)' }
-                : undefined
-            }>
-              {getInitials(user?.username)}
-            </div>
-            <div className="sidebar-user-meta">
-              <div className="sidebar-user-name">{user?.username || 'Staff'}</div>
-              <div className="sidebar-user-role" style={{ color: user?.role === 'owner' ? 'var(--accent)' : 'var(--primary)' }}>
-                {user?.role || 'staff'}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="btn btn-ghost btn-icon"
-              title="Sign Out"
-            >
-              <LogOut size={17} />
-            </button>
+        <div className={styles.wall} aria-hidden="true" />
+
+        <div className={styles.profile}>
+          <span className={styles.initial}>{getInitials(user?.username)}</span>
+          <div className={styles.profileInfo}>
+            <b>{user?.username || 'Staff'}</b>
+            <small>{roleLabel}</small>
           </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className={styles.logoutBtn}
+            title={`Sign Out (${user?.username || 'Staff'})`}
+            aria-label="Sign out"
+          >
+            <StudioIcon name="logout" size={18} />
+          </button>
         </div>
       </aside>
     </>

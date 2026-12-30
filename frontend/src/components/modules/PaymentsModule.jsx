@@ -426,7 +426,6 @@ export default function PaymentsModule({
               <option value="">All Status</option>
               <option value="paid">Paid</option>
               <option value="partial">Partial</option>
-              <option value="pending">Pending</option>
               <option value="overdue">Overdue</option>
             </select>
             <select

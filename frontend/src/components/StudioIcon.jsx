@@ -28,6 +28,13 @@ const ICON_PATHS = {
   save: 'M4 3h12l5 5v12q0 1-1 1H4q-1 0-1-1V4q0-1 1-1M7 3v6h9V3M7 21v-8h10v8',
   edit: 'M14 5l4 4M5 14l-1 5 5-1L21 6 17 2zM20 13v6q0 2-2 2H5q-3 0-3-3V6q0-2 2-2h6',
   trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
+  listCheck: 'M3 6l2 2 3-4M11 6h10M3 13l2 2 3-4M11 13h10M3 20l2 2 3-4M11 20h10',
+  bars: 'M3 3v18h18M8 16v-5M13 16V5M18 16V8',
+  finger: 'M5 5A10 10 0 0 1 22 12M3 8Q2 10 2 14M5 18q1-2 1-6a6 6 0 0 1 12 0q0 4 1 6M8 20q2-3 2-8a2 2 0 0 1 4 0q0 5 2 8M12 17l-1 5',
+  renew: 'M21 10a9 9 0 1 0-2 8M21 4v6h-6',
+  in: 'M9 7l5 5-5 5M14 12H2M13 3h6q2 0 2 2v14q0 2-2 2h-6',
+  out: 'M15 7l5 5-5 5M20 12H9M11 3H5q-2 0-2 2v14q0 2 2 2h6',
+  download: 'M12 3v12M7 10l5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
 };
 
 export default function StudioIcon({ name, size = 20, className, strokeWidth = 1.75 }) {

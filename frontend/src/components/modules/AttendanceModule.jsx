@@ -1,14 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Clock,
-  Users,
   CheckSquare,
   LogOut,
   Search,
-  Download,
   BarChart3,
   ListChecks,
-  Activity,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
@@ -18,7 +15,7 @@ import {
   Plus,
   Trash2,
   KeyRound,
-  X
+  X,
 } from 'lucide-react';
 import {
   formatCurrency,
@@ -29,8 +26,10 @@ import {
   todayDateInput,
   downloadCsvWithAuth,
   getMemberDisplayStatus,
-  formatDaysLeftLabel
+  formatDaysLeftLabel,
 } from '../../utils/formatters';
+import StudioIcon from '../StudioIcon';
+import styles from './AttendanceModule.module.css';
 
 export default function AttendanceModule({
   token,
@@ -38,7 +37,7 @@ export default function AttendanceModule({
   userRole,
   members = [],
   notify,
-  onGlobalRefresh
+  onGlobalRefresh,
 }) {
   const [subTab, setSubTab] = useState('live'); // 'live' | 'logs' | 'report' | 'biometric'
   const [summary, setSummary] = useState({
@@ -49,7 +48,7 @@ export default function AttendanceModule({
     peakHourToday: null,
     activeMembers: 0,
     attendanceRateToday: 0,
-    totalThisMonth: 0
+    totalThisMonth: 0,
   });
   const [activeFloor, setActiveFloor] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -68,9 +67,14 @@ export default function AttendanceModule({
   const [isAddDeviceOpen, setIsAddDeviceOpen] = useState(false);
   const [deviceForm, setDeviceForm] = useState({ device_name: '', serial_number: '', location: '' });
 
-  // Filters
+  // Desk state
   const [deskQuery, setDeskQuery] = useState('');
+  const [pickedMember, setPickedMember] = useState(null);
+  const [choicesOpen, setChoicesOpen] = useState(false);
   const [deskNotes, setDeskNotes] = useState('');
+  const [nowTick, setNowTick] = useState(() => new Date());
+
+  // Log & Report Filters
   const [logSearch, setLogSearch] = useState('');
   const [logStatus, setLogStatus] = useState('');
   const [logFrom, setLogFrom] = useState(todayDateInput());
@@ -84,13 +88,17 @@ export default function AttendanceModule({
 
   const [loading, setLoading] = useState(false);
 
+  const finderRef = useRef(null);
+  const deskInputRef = useRef(null);
+  const noteInputRef = useRef(null);
+
   const webhookUrl = `${API_URL}/attendance/biometric/punch`;
 
   const fetchSummaryAndActive = useCallback(async () => {
     try {
       const [sumRes, actRes] = await Promise.all([
         fetch(`${API_URL}/attendance/summary`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_URL}/attendance/active`, { headers: { Authorization: `Bearer ${token}` } })
+        fetch(`${API_URL}/attendance/active`, { headers: { Authorization: `Bearer ${token}` } }),
       ]);
       if (sumRes.ok) setSummary(await sumRes.json());
       if (actRes.ok) setActiveFloor(await actRes.json());
@@ -104,7 +112,7 @@ export default function AttendanceModule({
     try {
       const params = new URLSearchParams({
         page: String(logPage),
-        limit: '20'
+        limit: '20',
       });
       if (logSearch) params.set('search', logSearch);
       if (logStatus) params.set('status', logStatus);
@@ -112,7 +120,7 @@ export default function AttendanceModule({
       if (logTo) params.set('to', logTo);
 
       const res = await fetch(`${API_URL}/attendance/logs?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data = await res.json();
@@ -131,14 +139,14 @@ export default function AttendanceModule({
     try {
       const params = new URLSearchParams({
         page: String(reportPage),
-        limit: '25'
+        limit: '25',
       });
       if (reportSearch) params.set('search', reportSearch);
       if (reportFrom) params.set('from', reportFrom);
       if (reportTo) params.set('to', reportTo);
 
       const res = await fetch(`${API_URL}/attendance/report?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data = await res.json();
@@ -156,7 +164,7 @@ export default function AttendanceModule({
     try {
       const [devRes, logRes] = await Promise.all([
         fetch(`${API_URL}/attendance/biometric/devices`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_URL}/attendance/biometric/logs?limit=50`, { headers: { Authorization: `Bearer ${token}` } })
+        fetch(`${API_URL}/attendance/biometric/logs?limit=50`, { headers: { Authorization: `Bearer ${token}` } }),
       ]);
       if (devRes.ok) setDevices(await devRes.json());
       if (logRes.ok) setBioLogs(await logRes.json());
@@ -175,6 +183,43 @@ export default function AttendanceModule({
     if (subTab === 'biometric') fetchBiometricData();
   }, [subTab, fetchLogs, fetchReport, fetchBiometricData]);
 
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(new Date()), 15000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    const handlePointerDown = (e) => {
+      if (finderRef.current && !finderRef.current.contains(e.target)) {
+        setChoicesOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setChoicesOpen(false);
+        deskInputRef.current?.blur();
+        return;
+      }
+      const tag = e.target?.tagName;
+      const isTypingElsewhere =
+        e.target !== deskInputRef.current &&
+        (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable);
+      if (e.key === '/' && !isTypingElsewhere && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (document.querySelector('.modal-overlay')) return;
+        if (subTab === 'biometric') return;
+        e.preventDefault();
+        deskInputRef.current?.focus();
+        setChoicesOpen(true);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [subTab]);
+
   const refreshAll = () => {
     fetchSummaryAndActive();
     if (subTab === 'logs') fetchLogs();
@@ -188,39 +233,18 @@ export default function AttendanceModule({
       const res = await fetch(`${API_URL}/attendance/check-in`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ member_id: memberId, notes: notes || undefined })
+        body: JSON.stringify({ member_id: memberId, notes: notes || undefined }),
       });
       const data = await res.json();
       if (res.ok) {
         notify('success', data.message || 'Checked in successfully!');
         setDeskQuery('');
+        setPickedMember(null);
         setDeskNotes('');
+        setChoicesOpen(false);
         refreshAll();
       } else {
         notify('danger', data.message || 'Check-in failed');
-      }
-    } catch {
-      notify('danger', 'Server connection error');
-    }
-  };
-
-  const handleDeskSubmit = async (e) => {
-    e.preventDefault();
-    if (!deskQuery.trim()) return;
-    try {
-      const res = await fetch(`${API_URL}/attendance/check-in`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ query: deskQuery.trim(), notes: deskNotes || undefined })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        notify('success', data.message || 'Checked in!');
-        setDeskQuery('');
-        setDeskNotes('');
-        refreshAll();
-      } else {
-        notify('danger', data.message || 'Could not check in member');
       }
     } catch {
       notify('danger', 'Server connection error');
@@ -232,14 +256,52 @@ export default function AttendanceModule({
       const res = await fetch(`${API_URL}/attendance/check-out`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ checkin_id, member_id })
+        body: JSON.stringify({ checkin_id, member_id }),
       });
       const data = await res.json();
       if (res.ok) {
         notify('success', `${data.message} (${formatDuration(data.duration_minutes)})`);
+        setDeskQuery('');
+        setPickedMember(null);
+        setDeskNotes('');
+        setChoicesOpen(false);
         refreshAll();
       } else {
         notify('danger', data.message || 'Check-out failed');
+      }
+    } catch {
+      notify('danger', 'Server connection error');
+    }
+  };
+
+  const handleDeskSubmit = async (e) => {
+    e.preventDefault();
+    if (pickedMember) {
+      if (pickedMember.is_checked_in) {
+        await handleCheckOut({ member_id: pickedMember.id });
+      } else {
+        await handleCheckIn(pickedMember.id, deskNotes);
+      }
+      return;
+    }
+
+    if (!deskQuery.trim()) return;
+    try {
+      const res = await fetch(`${API_URL}/attendance/check-in`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ query: deskQuery.trim(), notes: deskNotes || undefined }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notify('success', data.message || 'Checked in!');
+        setDeskQuery('');
+        setPickedMember(null);
+        setDeskNotes('');
+        setChoicesOpen(false);
+        refreshAll();
+      } else {
+        notify('danger', data.message || 'Could not check in member');
       }
     } catch {
       notify('danger', 'Server connection error');
@@ -251,7 +313,7 @@ export default function AttendanceModule({
     try {
       const res = await fetch(`${API_URL}/attendance/bulk-checkout`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (res.ok) {
@@ -299,7 +361,7 @@ export default function AttendanceModule({
       const res = await fetch(`${API_URL}/attendance/biometric/simulate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ biometric_id: simBioId.trim(), punch_type: simMode })
+        body: JSON.stringify({ biometric_id: simBioId.trim(), punch_type: simMode }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -325,15 +387,13 @@ export default function AttendanceModule({
       const parsed = [];
       for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i];
-        // Skip header row
         if (i === 0 && /biometric|user|enroll|pin|time|date/i.test(line)) continue;
-        // Support comma, tab, or semicolon separated biometric exports (ZKTeco/eSSL/CSV)
         const parts = line.split(/[,\t;]/).map((p) => p.replace(/^"|"$/g, '').trim());
         if (parts.length >= 2 && parts[0] && parts[1]) {
           parsed.push({
             biometric_id: parts[0],
             punch_time: parts[1],
-            punch_type: parts[2] || 'auto'
+            punch_type: parts[2] || 'auto',
           });
         }
       }
@@ -353,7 +413,7 @@ export default function AttendanceModule({
       const res = await fetch(`${API_URL}/attendance/biometric/import`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ punches: importRows })
+        body: JSON.stringify({ punches: importRows }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -380,7 +440,7 @@ export default function AttendanceModule({
       const res = await fetch(`${API_URL}/attendance/biometric/devices`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(deviceForm)
+        body: JSON.stringify(deviceForm),
       });
       const data = await res.json();
       if (res.ok) {
@@ -401,7 +461,7 @@ export default function AttendanceModule({
     try {
       const res = await fetch(`${API_URL}/attendance/biometric/devices/${id}/regenerate-key`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         notify('success', 'Device API key regenerated');
@@ -417,7 +477,7 @@ export default function AttendanceModule({
     try {
       const res = await fetch(`${API_URL}/attendance/biometric/devices/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         notify('success', 'Device removed');
@@ -429,17 +489,20 @@ export default function AttendanceModule({
   };
 
   const trimmed = deskQuery.trim().toLowerCase();
-  const deskMatches = trimmed
-    ? members
-        .filter(
-          (m) =>
-            m.full_name?.toLowerCase().includes(trimmed) ||
-            m.phone?.toLowerCase().includes(trimmed) ||
-            m.login_id?.toLowerCase().includes(trimmed) ||
-            m.biometric_id?.toLowerCase().includes(trimmed)
-        )
-        .slice(0, 7)
-    : [];
+  const deskMatches = (trimmed && !pickedMember
+    ? members.filter(
+        (m) =>
+          m.full_name?.toLowerCase().includes(trimmed) ||
+          m.phone?.toLowerCase().includes(trimmed) ||
+          m.login_id?.toLowerCase().includes(trimmed) ||
+          m.biometric_id?.toLowerCase().includes(trimmed)
+      )
+    : !pickedMember
+      ? members
+      : []
+  ).slice(0, 8);
+
+  const showChoices = choicesOpen && !pickedMember && (trimmed.length > 0 || members.length > 0);
 
   const formatHour = (h) => {
     if (h === null || h === undefined) return '-';
@@ -454,293 +517,356 @@ export default function AttendanceModule({
     return 'badge-expired';
   };
 
+  const statCards = [
+    {
+      label: 'Currently Inside',
+      value: summary.currentlyInside,
+      sub: 'Live floor count',
+      tab: 'live',
+      tint: '#29e3af',
+      pos: '0% 0%',
+    },
+    {
+      label: 'Check-ins Today',
+      value: summary.totalCheckinsToday,
+      sub: `${summary.uniqueMembersToday} unique member${summary.uniqueMembersToday === 1 ? '' : 's'}`,
+      tab: 'logs',
+      tint: '#e6ad41',
+      pos: '100% 0%',
+    },
+    {
+      label: 'Attendance Rate',
+      value: `${summary.attendanceRateToday}%`,
+      sub: `of ${summary.activeMembers} active members`,
+      tab: 'report',
+      tint: '#f7c364',
+      pos: '0% 100%',
+    },
+    {
+      label: 'Avg Workout Time',
+      value: summary.avgDurationMinutesToday ? formatDuration(summary.avgDurationMinutesToday) : '—',
+      sub: summary.peakHourToday !== null && summary.peakHourToday !== undefined
+        ? `Peak hour · ${formatHour(summary.peakHourToday)}`
+        : 'No check-ins yet',
+      tab: 'logs',
+      tint: '#efa949',
+      pos: '100% 100%',
+    },
+  ];
+
+  const isCheckingOutPicked = Boolean(pickedMember?.is_checked_in);
+  const clockDate = nowTick.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const clockTime = nowTick.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
   return (
-    <div>
-      {/* KPI Cards */}
-      <section className="stats-grid">
-        <div className="stat-card active">
-          <div className="stat-info">
-            <h3>Currently Inside</h3>
-            <div className="stat-value">{summary.currentlyInside}</div>
-            <div className="stat-sub">Live floor count</div>
-          </div>
-          <div className="stat-icon"><Activity size={22} /></div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-info">
-            <h3>Check-ins Today</h3>
-            <div className="stat-value">{summary.totalCheckinsToday}</div>
-            <div className="stat-sub">{summary.uniqueMembersToday} unique members</div>
-          </div>
-          <div className="stat-icon"><CheckSquare size={22} /></div>
-        </div>
-
-        <div className="stat-card accent">
-          <div className="stat-info">
-            <h3>Attendance Rate</h3>
-            <div className="stat-value">{summary.attendanceRateToday}%</div>
-            <div className="stat-sub">of {summary.activeMembers} active members</div>
-          </div>
-          <div className="stat-icon"><Users size={22} /></div>
-        </div>
-
-        <div className="stat-card info">
-          <div className="stat-info">
-            <h3>Avg Workout Time</h3>
-            <div className="stat-value">{formatDuration(summary.avgDurationMinutesToday)}</div>
-            <div className="stat-sub">Peak hour: {formatHour(summary.peakHourToday)}</div>
-          </div>
-          <div className="stat-icon"><Clock size={22} /></div>
-        </div>
+    <div className={styles.attendanceView}>
+      {/* 4-Card KPI Summary */}
+      <section className={styles.attStats} aria-label="Today's attendance">
+        {statCards.map((c) => (
+          <button
+            key={c.label}
+            type="button"
+            className={styles.stat}
+            style={{ '--tint': c.tint, '--pos': c.pos }}
+            onClick={() => setSubTab(c.tab)}
+          >
+            <span className={styles.statLabel}>{c.label}</span>
+            <b className={styles.metric}>{c.value}</b>
+            <small className={styles.statSub}>{c.sub}</small>
+            <i aria-hidden="true" className={styles.sculpture} />
+          </button>
+        ))}
       </section>
 
-      {/* Quick Front-Desk Check-in Form */}
+      {/* Quick Attendance Desk Hero */}
       {subTab !== 'biometric' && (
-        <div className="quick-checkin-card">
-          <form onSubmit={handleDeskSubmit}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-              <div>
-                <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>Quick Attendance Desk (Manual Override)</h3>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                  Enter Biometric ID, Member ID, or phone to manually mark attendance if needed.
-                </p>
-              </div>
-              <button type="button" onClick={refreshAll} className="btn btn-secondary btn-sm">
-                <RefreshCw size={14} /> Refresh
-              </button>
-            </div>
-            <div className="toolbar-row" style={{ marginBottom: 0 }}>
-              <div className="search-input-wrapper" style={{ flex: 2 }}>
-                <Search size={17} className="search-icon" />
-                <input
-                  type="text"
-                  placeholder="Search Biometric ID, Member ID, name, or phone..."
-                  value={deskQuery}
-                  onChange={(e) => setDeskQuery(e.target.value)}
-                />
-              </div>
-              <input
-                type="text"
-                placeholder="Optional note (e.g. Morning batch)"
-                value={deskNotes}
-                onChange={(e) => setDeskNotes(e.target.value)}
-                style={{ flex: 1, minWidth: '180px' }}
-              />
-              <button type="submit" className="btn btn-primary">
-                <CheckSquare size={16} /> Check In
-              </button>
-            </div>
-          </form>
+        <section className={styles.desk} aria-labelledby="deskTitle">
+          <div className={styles.art} aria-hidden="true">
+            <div className={styles.weight} />
+          </div>
 
-          {trimmed && (
-            <div className="quick-results-dropdown">
-              {deskMatches.length === 0 ? (
-                <div style={{ padding: '14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  No member found matching &ldquo;{deskQuery}&rdquo;
-                </div>
-              ) : (
-                deskMatches.map((m) => (
-                  <div key={m.id} className="quick-result-item">
-                    <div className="member-profile-cell">
-                      <div className="member-initials">{getInitials(m.full_name)}</div>
-                      <div>
-                        <div className="member-name">
-                          {m.full_name} {m.login_id && <span className="login-id-pill">{m.login_id}</span>}
-                          {m.biometric_id && (
-                            <span className="badge badge-active" style={{ marginLeft: '6px', padding: '1px 6px', fontSize: '0.68rem' }}>
-                              BIO: {m.biometric_id}
-                            </span>
-                          )}
-                        </div>
-                        <div className="member-sub">
-                          {m.phone} • Exp: {formatDate(m.expiry_date)} •{' '}
-                          {(() => {
-                            const ds = getMemberDisplayStatus(m);
-                            return (
-                              <span style={{
-                                color: ds.key === 'active' ? 'var(--success)' : ds.key === 'expiring' ? 'var(--warning)' : 'var(--danger)',
-                                fontWeight: 600
-                              }}>
-                                {ds.key === 'expiring' ? `${ds.label} (${formatDaysLeftLabel(ds.daysLeft)})` : ds.label}
-                              </span>
-                            );
-                          })()}
-                        </div>
-                      </div>
+          <div className={styles.deskHead}>
+            <div>
+              <div className={styles.overline}>
+                <StudioIcon name="scan" size={17} />
+                Manual override
+              </div>
+              <h2 id="deskTitle">Quick Attendance Desk</h2>
+            </div>
+            <button
+              type="button"
+              onClick={refreshAll}
+              className={`btn btn-secondary ${styles.refreshBtn}`}
+              aria-label="Refresh attendance"
+            >
+              <StudioIcon name="renew" size={16} />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          <form className={styles.deskForm} onSubmit={handleDeskSubmit} autoComplete="off">
+            <div className={styles.finder} ref={finderRef}>
+              <div className={styles.search}>
+                <StudioIcon name="search" size={19} />
+                <input
+                  ref={deskInputRef}
+                  type="search"
+                  placeholder="Search biometric ID, member ID, name or phone"
+                  aria-label="Search biometric ID, member ID, name or phone"
+                  value={deskQuery}
+                  onFocus={() => setChoicesOpen(true)}
+                  onClick={() => {
+                    if (pickedMember) {
+                      deskInputRef.current?.select();
+                    } else {
+                      setChoicesOpen(true);
+                    }
+                  }}
+                  onChange={(e) => {
+                    setDeskQuery(e.target.value);
+                    setPickedMember(null);
+                    setChoicesOpen(true);
+                  }}
+                />
+                <kbd className={styles.kbd}>/</kbd>
+              </div>
+
+              {showChoices && (
+                <div className={styles.results}>
+                  {deskMatches.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '16px' }}>
+                      No members found
                     </div>
-                    {m.is_checked_in ? (
-                      <button
-                        type="button"
-                        onClick={() => handleCheckOut({ member_id: m.id })}
-                        className="btn btn-soft-danger btn-sm"
-                      >
-                        <LogOut size={14} /> Check Out
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleCheckIn(m.id, deskNotes)}
-                        className="btn btn-soft-success btn-sm"
-                        disabled={m.status !== 'active'}
-                      >
-                        <CheckSquare size={14} /> Check In
-                      </button>
-                    )}
-                  </div>
-                ))
+                  ) : (
+                    deskMatches.map((m) => {
+                      const ds = getMemberDisplayStatus(m);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className={styles.resultItem}
+                          onClick={() => {
+                            setPickedMember(m);
+                            setDeskQuery(`${m.full_name}${m.login_id ? ` · ${m.login_id}` : ''}`);
+                            setChoicesOpen(false);
+                            noteInputRef.current?.focus();
+                          }}
+                        >
+                          <span className={styles.resultAvatar}>{getInitials(m.full_name)}</span>
+                          <span className={styles.resultInfo}>
+                            <span className={styles.resultName}>{m.full_name}</span>
+                            <span className={styles.resultSub}>
+                              {m.login_id || m.phone}
+                              {m.biometric_id ? ` · Bio ${m.biometric_id}` : ''}
+                            </span>
+                          </span>
+                          <span className={styles.resultDetail}>
+                            {m.is_checked_in
+                              ? 'Inside'
+                              : ds.key === 'expired'
+                                ? 'Expired'
+                                : 'Check in'}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
+
+            <input
+              ref={noteInputRef}
+              type="text"
+              className={styles.deskNote}
+              maxLength={100}
+              placeholder="Optional note (e.g. Morning batch)"
+              value={deskNotes}
+              onChange={(e) => setDeskNotes(e.target.value)}
+            />
+
+            <button
+              type="submit"
+              className={`btn ${isCheckingOutPicked ? styles.checkoutBtn : 'btn-primary'} ${styles.deskGo}`}
+            >
+              <StudioIcon name={isCheckingOutPicked ? 'out' : 'in'} size={18} />
+              {isCheckingOutPicked ? 'Check Out' : 'Check In'}
+            </button>
+          </form>
+        </section>
       )}
 
-      {/* Sub-tabs */}
-      <div className="subtabs-bar">
-        <button
-          type="button"
-          className={`subtab-btn ${subTab === 'live' ? 'active' : ''}`}
-          onClick={() => setSubTab('live')}
-        >
-          <Activity size={15} /> Live Inside ({activeFloor.length})
-        </button>
-        <button
-          type="button"
-          className={`subtab-btn ${subTab === 'logs' ? 'active' : ''}`}
-          onClick={() => setSubTab('logs')}
-        >
-          <ListChecks size={15} /> Attendance Log
-        </button>
-        <button
-          type="button"
-          className={`subtab-btn ${subTab === 'report' ? 'active' : ''}`}
-          onClick={() => setSubTab('report')}
-        >
-          <BarChart3 size={15} /> Member Report
-        </button>
-        <button
-          type="button"
-          className={`subtab-btn ${subTab === 'biometric' ? 'active' : ''}`}
-          onClick={() => setSubTab('biometric')}
-        >
-          <Fingerprint size={15} /> Biometric Sync
-        </button>
+      {/* Subnav */}
+      <div className={styles.subnav}>
+        <div className={styles.attNav} role="group" aria-label="Attendance views">
+          {[
+            { id: 'live', label: 'Live Inside', icon: 'activity', count: activeFloor.length },
+            { id: 'logs', label: 'Attendance Log', icon: 'listCheck' },
+            { id: 'report', label: 'Member Report', icon: 'bars' },
+            { id: 'biometric', label: 'Biometric Sync', icon: 'finger' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={styles.attNavBtn}
+              aria-pressed={subTab === tab.id}
+              onClick={() => setSubTab(tab.id)}
+            >
+              <StudioIcon name={tab.icon} size={18} />
+              {tab.label}
+              {tab.id === 'live' && <span className={styles.liveCount}>{tab.count}</span>}
+            </button>
+          ))}
+        </div>
+
+        <small className={styles.deskTime}>
+          <StudioIcon name="cal" size={16} />
+          {clockDate}
+          <span className={styles.deskClock}>{clockTime}</span>
+        </small>
       </div>
 
       {/* LIVE FLOOR BOARD */}
       {subTab === 'live' && (
-        <div className="panel-card">
-          <div className="section-header">
+        <section aria-label="Members Currently Inside">
+          <div className={styles.attHead}>
             <div>
-              <h3>Members Currently Inside the Gym</h3>
-              <p>Track active workout sessions and record check-outs</p>
+              <h2>Members Currently Inside</h2>
+              <small>Track active workout sessions and record check-outs.</small>
             </div>
             {activeFloor.length > 0 && (
-              <button type="button" onClick={handleBulkCheckout} className="btn btn-soft-danger btn-sm">
-                <LogOut size={15} /> End-of-Day: Check Out All ({activeFloor.length})
+              <button
+                type="button"
+                onClick={handleBulkCheckout}
+                className={`btn ${styles.endDay}`}
+              >
+                <StudioIcon name="out" size={16} />
+                Check Out All ({activeFloor.length})
               </button>
             )}
           </div>
 
           {activeFloor.length === 0 ? (
-            <div className="empty-state">
-              <Clock size={42} className="empty-state-icon" />
-              <p>No members are currently checked in.</p>
+            <div className={styles.emptyPanel}>
+              <Clock size={40} className="empty-state-icon" />
+              <p>No members inside. Use the desk above to check someone in.</p>
             </div>
           ) : (
-            <div className="live-grid">
+            <div className={styles.liveGrid}>
               {activeFloor.map((row) => (
-                <div key={row.checkin_id} className="live-member-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                    <div className="member-profile-cell">
-                      <div className="member-initials">{getInitials(row.full_name)}</div>
-                      <div>
-                        <div className="member-name">{row.full_name}</div>
-                        <div className="member-sub">
-                          {row.login_id && <span className="login-id-pill">{row.login_id}</span>}
-                          {row.source === 'biometric' && (
-                            <span className="badge badge-info" style={{ marginLeft: '4px', padding: '1px 5px', fontSize: '0.65rem' }}>
-                              BIO
-                            </span>
-                          )}
-                        </div>
-                      </div>
+                <article key={row.checkin_id} className={styles.liveCard}>
+                  <div className={styles.profileTop}>
+                    <span className={styles.liveAvatar}>{getInitials(row.full_name)}</span>
+                    <div className={styles.liveMeta}>
+                      <b className={styles.liveName}>{row.full_name}</b>
+                      <span className={styles.liveCode}>
+                        {row.login_id || 'Member'}
+                        {row.source === 'biometric' && (
+                          <span className="badge badge-info" style={{ padding: '1px 6px', fontSize: '0.65rem' }}>
+                            BIO
+                          </span>
+                        )}
+                      </span>
                     </div>
-                    <span className="badge badge-inside">
-                      <span className="live-dot" /> {formatDuration(row.elapsed_minutes)}
+                    <span className={`badge badge-inside ${styles.liveElapsedBadge}`}>
+                      <span className="live-dot" />
+                      {formatDuration(row.elapsed_minutes)}
                     </span>
                   </div>
 
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                    <span>In: <strong>{formatTime(row.check_in_time)}</strong></span>
-                    <span style={{ textTransform: 'capitalize' }}>{row.membership_type}</span>
-                    {Number(row.pending_balance) > 0 && (
-                      <span style={{ color: 'var(--danger)', fontWeight: 600 }}>
-                        Due {formatCurrency(row.pending_balance)}
-                      </span>
-                    )}
-                  </div>
-
-                  {row.notes && (
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', background: 'var(--bg-secondary)', padding: '6px 8px', borderRadius: '6px' }}>
-                      {row.notes}
+                  {Number(row.pending_balance) > 0 && (
+                    <div className={styles.dueNote}>
+                      Due {formatCurrency(row.pending_balance)}
                     </div>
                   )}
+
+                  <div className={styles.sessionInfo}>
+                    <div>
+                      <small>Check-in</small>
+                      <b>{formatTime(row.check_in_time)}</b>
+                    </div>
+                    <div>
+                      <small>Membership</small>
+                      <b>{row.membership_type}</b>
+                    </div>
+                  </div>
+
+                  {row.notes && <div className={styles.liveNoteBox}>{row.notes}</div>}
 
                   <button
                     type="button"
                     onClick={() => handleCheckOut({ checkin_id: row.checkin_id })}
-                    className="btn btn-soft-danger btn-sm"
-                    style={{ width: '100%' }}
+                    className={`btn ${styles.checkoutBtn} ${styles.liveCheckoutBtn}`}
                   >
-                    <LogOut size={14} /> Check Out
+                    <StudioIcon name="out" size={16} />
+                    Check Out
                   </button>
-                </div>
+                </article>
               ))}
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* ATTENDANCE LOG */}
       {subTab === 'logs' && (
-        <div className="panel-card">
-          <div className="section-header">
+        <section className="panel-card">
+          <div className={styles.attHead}>
             <div>
-              <h3>Attendance History Log</h3>
-              <p>Includes biometric auto-calculated scans, CSV imports, and manual entries</p>
+              <h2>Attendance Log</h2>
+              <small>Includes biometric auto-calculated scans, CSV imports, and manual entries.</small>
             </div>
             <button type="button" onClick={handleExportLogs} className="btn btn-secondary btn-sm">
-              <Download size={15} /> Export CSV
+              <StudioIcon name="download" size={16} />
+              Export CSV
             </button>
           </div>
 
-          <div className="toolbar-row">
-            <div className="search-input-wrapper">
+          <div className={styles.attTools}>
+            <div className={`search-input-wrapper ${styles.attToolsSearch}`}>
               <Search size={17} className="search-icon" />
               <input
                 type="text"
-                placeholder="Search member name, Member ID, Biometric ID, or phone..."
+                placeholder="Search member, ID, biometric ID, or phone..."
                 value={logSearch}
-                onChange={(e) => { setLogSearch(e.target.value); setLogPage(1); }}
+                onChange={(e) => {
+                  setLogSearch(e.target.value);
+                  setLogPage(1);
+                }}
               />
             </div>
             <input
               type="date"
-              className="date-filter"
+              className={`date-filter ${styles.attToolsDate}`}
               value={logFrom}
-              onChange={(e) => { setLogFrom(e.target.value); setLogPage(1); }}
+              onChange={(e) => {
+                setLogFrom(e.target.value);
+                setLogPage(1);
+              }}
             />
             <input
               type="date"
-              className="date-filter"
+              className={`date-filter ${styles.attToolsDate}`}
               value={logTo}
-              onChange={(e) => { setLogTo(e.target.value); setLogPage(1); }}
+              onChange={(e) => {
+                setLogTo(e.target.value);
+                setLogPage(1);
+              }}
             />
             <select
-              className="filter-select"
+              className={`filter-select ${styles.attToolsSelect}`}
               value={logStatus}
-              onChange={(e) => { setLogStatus(e.target.value); setLogPage(1); }}
+              onChange={(e) => {
+                setLogStatus(e.target.value);
+                setLogPage(1);
+              }}
             >
               <option value="">All Status</option>
               <option value="inside">Inside Now</option>
@@ -749,7 +875,13 @@ export default function AttendanceModule({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => { setLogFrom(''); setLogTo(''); setLogSearch(''); setLogStatus(''); setLogPage(1); }}
+              onClick={() => {
+                setLogFrom('');
+                setLogTo('');
+                setLogSearch('');
+                setLogStatus('');
+                setLogPage(1);
+              }}
             >
               Clear Dates
             </button>
@@ -792,9 +924,19 @@ export default function AttendanceModule({
                         <td>{formatDate(l.check_in_time)}</td>
                         <td className="tabular-nums">{formatTime(l.check_in_time)}</td>
                         <td className="tabular-nums">{isInside ? '-' : formatTime(l.check_out_time)}</td>
-                        <td className="tabular-nums" style={{ fontWeight: 600 }}>{formatDuration(l.duration_minutes)}</td>
+                        <td className="tabular-nums" style={{ fontWeight: 600 }}>
+                          {formatDuration(l.duration_minutes)}
+                        </td>
                         <td>
-                          <span className={`badge ${l.source === 'biometric' ? 'badge-info' : l.source === 'import' ? 'badge-accent' : 'badge-neutral'}`}>
+                          <span
+                            className={`badge ${
+                              l.source === 'biometric'
+                                ? 'badge-info'
+                                : l.source === 'import'
+                                  ? 'badge-accent'
+                                  : 'badge-neutral'
+                            }`}
+                          >
                             {l.source || 'manual'}
                           </span>
                         </td>
@@ -826,7 +968,9 @@ export default function AttendanceModule({
 
           {logsPagination.total > 0 && (
             <div className="pagination-bar">
-              <div>Total records: <strong>{logsPagination.total}</strong></div>
+              <div>
+                Total records: <strong>{logsPagination.total}</strong>
+              </div>
               <div className="pagination-controls">
                 <button
                   type="button"
@@ -850,45 +994,59 @@ export default function AttendanceModule({
               </div>
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* MEMBER-WISE ATTENDANCE REPORT */}
       {subTab === 'report' && (
-        <div className="panel-card">
-          <div className="section-header">
+        <section className="panel-card">
+          <div className={styles.attHead}>
             <div>
-              <h3>Member-Wise Attendance Report</h3>
-              <p>Automatically aggregated visit totals and average duration across all 100+ members</p>
+              <h2>Member Report</h2>
+              <small>View visits and workout duration aggregated across members.</small>
             </div>
           </div>
 
-          <div className="toolbar-row">
-            <div className="search-input-wrapper">
+          <div className={styles.attTools}>
+            <div className={`search-input-wrapper ${styles.attToolsSearch}`}>
               <Search size={17} className="search-icon" />
               <input
                 type="text"
                 placeholder="Search member name, ID, or phone..."
                 value={reportSearch}
-                onChange={(e) => { setReportSearch(e.target.value); setReportPage(1); }}
+                onChange={(e) => {
+                  setReportSearch(e.target.value);
+                  setReportPage(1);
+                }}
               />
             </div>
             <input
               type="date"
-              className="date-filter"
+              className={`date-filter ${styles.attToolsDate}`}
               value={reportFrom}
-              onChange={(e) => { setReportFrom(e.target.value); setReportPage(1); }}
+              onChange={(e) => {
+                setReportFrom(e.target.value);
+                setReportPage(1);
+              }}
             />
             <input
               type="date"
-              className="date-filter"
+              className={`date-filter ${styles.attToolsDate}`}
               value={reportTo}
-              onChange={(e) => { setReportTo(e.target.value); setReportPage(1); }}
+              onChange={(e) => {
+                setReportTo(e.target.value);
+                setReportPage(1);
+              }}
             />
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              onClick={() => { setReportFrom(''); setReportTo(''); setReportSearch(''); setReportPage(1); }}
+              onClick={() => {
+                setReportFrom('');
+                setReportTo('');
+                setReportSearch('');
+                setReportPage(1);
+              }}
             >
               All Time
             </button>
@@ -926,9 +1084,15 @@ export default function AttendanceModule({
                         </div>
                       </td>
                       <td style={{ textTransform: 'capitalize' }}>{r.membership_type}</td>
-                      <td className="tabular-nums" style={{ fontWeight: 600 }}>{r.days_attended}</td>
-                      <td className="tabular-nums" style={{ fontWeight: 700, color: 'var(--primary)' }}>{r.total_visits}</td>
-                      <td className="tabular-nums">{r.avg_duration_minutes ? formatDuration(r.avg_duration_minutes) : '-'}</td>
+                      <td className="tabular-nums" style={{ fontWeight: 600 }}>
+                        {r.days_attended}
+                      </td>
+                      <td className="tabular-nums" style={{ fontWeight: 700, color: 'var(--primary)' }}>
+                        {r.total_visits}
+                      </td>
+                      <td className="tabular-nums">
+                        {r.avg_duration_minutes ? formatDuration(r.avg_duration_minutes) : '-'}
+                      </td>
                       <td>{r.last_check_in ? formatDate(r.last_check_in) : 'Never'}</td>
                       <td>
                         {r.is_checked_in ? (
@@ -940,7 +1104,10 @@ export default function AttendanceModule({
                               <div>
                                 <span className={`badge badge-${ds.key}`}>{ds.label}</span>
                                 {ds.key === 'expiring' && (
-                                  <div className="member-sub" style={{ color: 'var(--warning)', fontWeight: 600, marginTop: '2px' }}>
+                                  <div
+                                    className="member-sub"
+                                    style={{ color: 'var(--warning)', fontWeight: 600, marginTop: '2px' }}
+                                  >
                                     {formatDaysLeftLabel(ds.daysLeft)}
                                   </div>
                                 )}
@@ -978,7 +1145,9 @@ export default function AttendanceModule({
 
           {reportPagination.total > 0 && (
             <div className="pagination-bar">
-              <div>Showing <strong>{report.length}</strong> of <strong>{reportPagination.total}</strong> members</div>
+              <div>
+                Showing <strong>{report.length}</strong> of <strong>{reportPagination.total}</strong> members
+              </div>
               <div className="pagination-controls">
                 <button
                   type="button"
@@ -1002,7 +1171,7 @@ export default function AttendanceModule({
               </div>
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* BIOMETRIC SYNC & AUTO-ATTENDANCE TAB */}
@@ -1010,7 +1179,6 @@ export default function AttendanceModule({
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {/* Test Biometric Simulator + CSV Log Import */}
           <div className="equal-col-grid">
-            {/* Simulator */}
             <div className="panel-card">
               <div className="section-header" style={{ marginBottom: '12px' }}>
                 <div>
@@ -1031,10 +1199,7 @@ export default function AttendanceModule({
                   />
                   <datalist id="biometric-members-list">
                     {members.map((m) => (
-                      <option
-                        key={m.id}
-                        value={m.biometric_id || m.login_id || m.phone}
-                      >
+                      <option key={m.id} value={m.biometric_id || m.login_id || m.phone}>
                         {m.full_name} {m.biometric_id ? `(BIO: ${m.biometric_id})` : `(${m.login_id || m.phone})`}
                       </option>
                     ))}
@@ -1058,7 +1223,6 @@ export default function AttendanceModule({
               </form>
             </div>
 
-            {/* USB / CSV Log Import */}
             <div className="panel-card">
               <div className="section-header" style={{ marginBottom: '12px' }}>
                 <div>
@@ -1067,11 +1231,15 @@ export default function AttendanceModule({
                 </div>
               </div>
               <div className="info-box" style={{ marginBottom: '12px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                Format per line: <code>biometric_id, YYYY-MM-DD HH:MM:SS [, auto|in|out]</code><br />
+                Format per line: <code>biometric_id, YYYY-MM-DD HH:MM:SS [, auto|in|out]</code>
+                <br />
                 Supports comma, tab, or semicolon separated files.
               </div>
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <label className="btn btn-secondary btn-sm" style={{ margin: 0, cursor: 'pointer', textTransform: 'none', letterSpacing: 0 }}>
+                <label
+                  className="btn btn-secondary btn-sm"
+                  style={{ margin: 0, cursor: 'pointer', textTransform: 'none', letterSpacing: 0 }}
+                >
                   <Upload size={15} /> Choose CSV / TXT File
                   <input type="file" accept=".csv,.txt,.dat,.log" onChange={handleFileParse} style={{ display: 'none' }} />
                 </label>
@@ -1229,7 +1397,13 @@ export default function AttendanceModule({
                           {formatDate(bl.punch_time)} {formatTime(bl.punch_time)}
                         </td>
                         <td><span className="login-id-pill">{bl.biometric_id}</span></td>
-                        <td>{bl.full_name ? <strong>{bl.full_name}</strong> : <span style={{ color: 'var(--danger)' }}>Unmatched</span>}</td>
+                        <td>
+                          {bl.full_name ? (
+                            <strong>{bl.full_name}</strong>
+                          ) : (
+                            <span style={{ color: 'var(--danger)' }}>Unmatched</span>
+                          )}
+                        </td>
                         <td className="member-sub">{bl.device_id || '-'}</td>
                         <td>
                           <span className={`badge ${bioBadgeClass(bl.status)}`}>
@@ -1288,7 +1462,9 @@ export default function AttendanceModule({
                 />
               </div>
               <div className="modal-footer">
-                <button type="button" onClick={() => setIsAddDeviceOpen(false)} className="btn btn-secondary">Cancel</button>
+                <button type="button" onClick={() => setIsAddDeviceOpen(false)} className="btn btn-secondary">
+                  Cancel
+                </button>
                 <button type="submit" className="btn btn-primary">Register Device</button>
               </div>
             </form>
